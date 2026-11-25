@@ -6,6 +6,7 @@ import { json } from '../support/api-mock';
 import {
   makeInstitute,
   mockFiche,
+  makeInvoice,
   INSTITUTE_ID,
   makeDashboardSessions,
 } from '../support/factories-fiche';
@@ -323,29 +324,50 @@ test.describe('Onglets et indicateurs', () => {
     await expect(page.getByRole('link', { name: /Inscriptions totales/ })).toHaveCount(0);
   });
 
-  test('ig-fiche-dashboard-16 · KPI « Factures en attente » : ISSUED/PENDING/DRAFT, clic → factures émises', async ({
+  test('ig-fiche-dashboard-16 · KPI « Factures en attente » : émises non payées (ni brouillons, ni avoirs), clic → factures émises', async ({
     page,
   }) => {
     await openFiche(page);
 
     const card16 = kpi(page, 'Factures en attente');
-    await expect(card16.locator('h3')).toHaveText('3');
+    await expect(card16.locator('h3')).toHaveText('2');
     await card16.click();
     await expect(page).toHaveURL(
       routeWithQuery(`${ROOT}/invoices`, 'section=emises&status=ISSUED')
     );
   });
 
-  test('ig-fiche-dashboard-17 · KPI « Factures en attente » cliqué par le personnel → « Accès refusé »', async ({
+  test('ig-fiche-dashboard-16 · Avoirs exclus des KPI financières', async ({ page }) => {
+    await openFiche(page, {
+      invoices: [
+        makeInvoice({ status: 'PAID', totalTTC: 120, daysAgo: 5 }),
+        makeInvoice({ status: 'ISSUED', totalTTC: 100, daysAgo: 2 }),
+        // Avoir émis après un remboursement : TTC négatif, statut ISSUED
+        makeInvoice({ status: 'ISSUED', totalTTC: -120, invoiceType: 'CREDIT_NOTE', daysAgo: 1 }),
+      ],
+    });
+
+    await expect(kpi(page, 'Factures en attente').locator('h3')).toHaveText('1');
+    expect(normalize(await kpi(page, 'CA encaissé').locator('h3').innerText())).toBe(euros(120));
+    await expect(card(page, 'Dernières factures émises').locator('tbody tr')).toHaveCount(2);
+  });
+
+  test('ig-fiche-dashboard-17 · Personnel : KPI financières masquées (factures réservées à l’administrateur)', async ({
     page,
   }) => {
+    const invoiceRequests = [];
+    page.on('request', (request) => {
+      if (/\/api\/institutes\/[^/]+\/invoices/.test(request.url())) invoiceRequests.push(request.url());
+    });
     await openFiche(page, { role: 'institute_staff' });
 
-    await kpi(page, 'Factures en attente').click();
-    await expect(page).toHaveURL(
-      routeWithQuery(`${ROOT}/invoices`, 'section=emises&status=ISSUED')
-    );
-    await expectAccessDenied(page);
+    await expect(kpi(page, 'Sessions ouvertes')).toBeVisible();
+    await expect(kpi(page, 'Inscriptions totales')).toBeVisible();
+    await expect(kpi(page, 'Factures en attente')).toHaveCount(0);
+    await expect(kpi(page, 'CA encaissé')).toHaveCount(0);
+    await expect(page.getByText(/non payée/)).toHaveCount(0);
+    // Les factures ne sont même pas demandées à l'API
+    expect(invoiceRequests).toEqual([]);
   });
 
   test('ig-fiche-dashboard-18 · KPI « CA encaissé » : TTC des factures payées hors commissions', async ({
@@ -496,13 +518,12 @@ test.describe('Cartes du tableau de bord', () => {
     await expect(page.getByRole('heading', { name: 'Accès refusé' })).toHaveCount(0);
   });
 
-  test('ig-fiche-dashboard-25 · « Dernières factures émises » – « Tout voir » par le personnel → « Accès refusé »', async ({
+  test('ig-fiche-dashboard-25 · Personnel : pas de carte « Dernières factures émises » (menant à « Accès refusé »)', async ({
     page,
   }) => {
     await openFiche(page, { role: 'institute_staff' });
-    await card(page, 'Dernières factures émises').getByRole('link', { name: 'Tout voir' }).click();
-    await expect(page).toHaveURL(route(`${ROOT}/invoices`));
-    await expectAccessDenied(page);
+    await expect(card(page, 'Derniers dossiers inscrits')).toBeVisible();
+    await expect(card(page, 'Dernières factures émises')).toHaveCount(0);
   });
 
   test('ig-fiche-dashboard-26 · Actions rapides : « Créer une session » → /sessions/new', async ({
@@ -549,8 +570,8 @@ test.describe('Cartes du tableau de bord', () => {
     await openFiche(page);
 
     const banner = page.getByRole('link', { name: /en attente/ }).filter({ hasText: 'non payée' });
-    expect(normalize(await banner.innerText())).toContain(`${euros(300)} en attente`);
-    await expect(banner).toContainText('3 factures non payées');
+    expect(normalize(await banner.innerText())).toContain(`${euros(250)} en attente`);
+    await expect(banner).toContainText('2 factures non payées');
     await banner.click();
     await expect(page).toHaveURL(
       routeWithQuery(`${ROOT}/invoices`, 'section=emises&status=ISSUED')

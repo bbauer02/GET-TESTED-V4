@@ -3,7 +3,7 @@
 import Papa from 'papaparse';
 import { toast } from 'sonner';
 import { mutate as globalMutate } from 'swr';
-import { useState, useCallback } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -34,10 +34,13 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 
 import { useCurrentInstitute } from 'src/auth/hooks';
+import { getErrorMessage } from 'src/auth/utils/error-message';
+
+import { isAssessmentOwner } from './utils/assessment-ownership';
 
 // ----------------------------------------------------------------------
 
-const STEPS = ['Téléchargement du fichier', 'Vérification et preview', 'Import'];
+const STEPS = ['Téléchargement du fichier', 'Vérification et aperçu', 'Import'];
 
 const TYPE_ENDPOINTS = {
   mcq: endpoints.question.createMcq,
@@ -50,7 +53,7 @@ const SUPPORTED_TYPES = ['mcq', 'fill_blank', 'ordering', 'matching'];
 
 const TYPE_LABELS = {
   mcq: 'QCM',
-  fill_blank: 'Texte a trous',
+  fill_blank: 'Texte à trous',
   ordering: 'Ordonnancement',
   matching: 'Appariement',
 };
@@ -67,7 +70,12 @@ function parseChoices(row) {
     if (!text) break;
     const weight = parseFloat(row[`choice_${i}_weight`] || '0');
     const feedback = row[`choice_${i}_feedback`]?.trim() || null;
-    choices.push({ text, weight: Number.isNaN(weight) ? 0 : weight, feedback });
+    choices.push({
+      text,
+      weight: Number.isNaN(weight) ? 0 : weight,
+      position: choices.length,
+      feedback,
+    });
   }
   return choices;
 }
@@ -78,6 +86,8 @@ function parseBlankSlots(row) {
     const answers = row[`blank_${i}_answers`]?.trim();
     if (!answers) break;
     slots.push({
+      // position = rang du trou dans l'énoncé (la correction associe les réponses par position)
+      position: slots.length,
       acceptedAnswers: answers.split('|').map((a) => a.trim()).filter(Boolean),
       caseSensitive: row[`blank_${i}_case_sensitive`]?.toLowerCase() === 'true',
       accentSensitive: row[`blank_${i}_accent_sensitive`]?.toLowerCase() === 'true',
@@ -102,12 +112,26 @@ function parseMatchingPairs(row) {
     const left = row[`pair_${i}_left`]?.trim();
     const right = row[`pair_${i}_right`]?.trim();
     if (!left || !right) break;
-    pairs.push({ leftText: left, rightText: right });
+    pairs.push({ leftText: left, rightText: right, position: pairs.length });
   }
   return pairs;
 }
 
-function validateRow(row, index, assessmentMap, levelMap) {
+function findAssessmentIri(assessmentMap, ref) {
+  const aRef = (ref || '').trim();
+  if (!aRef) return null;
+  return assessmentMap[aRef] || assessmentMap[aRef.toLowerCase()] || null;
+}
+
+// Niveaux autorisés pour la ligne : ceux de son test (et de son test parent)
+function findLevelIri(levelsByAssessment, assessmentIri, label) {
+  const lLabel = (label || '').trim();
+  if (!assessmentIri || !lLabel) return null;
+  const levels = levelsByAssessment[assessmentIri] || {};
+  return levels[lLabel] || levels[lLabel.toLowerCase()] || null;
+}
+
+function validateRow(row, index, assessmentMap, levelsByAssessment) {
   const errors = [];
   const rowNum = index + 2; // +2 because header = row 1, index starts at 0
 
@@ -115,28 +139,40 @@ function validateRow(row, index, assessmentMap, levelMap) {
     errors.push(`Ligne ${rowNum}: Type "${row.type}" invalide. Types supportés: ${SUPPORTED_TYPES.join(', ')}`);
   }
 
+  const assessmentIri = findAssessmentIri(assessmentMap, row.assessment_ref);
+
   if (!row.assessment_ref?.trim()) {
-    errors.push(`Ligne ${rowNum}: assessment_ref manquant`);
-  } else {
-    const aRef = row.assessment_ref.trim();
-    if (!assessmentMap[aRef] && !assessmentMap[aRef.toLowerCase()]) {
-      errors.push(`Ligne ${rowNum}: Test "${aRef}" introuvable`);
-    }
+    errors.push(`Ligne ${rowNum} : test manquant (colonne assessment_ref)`);
+  } else if (!assessmentIri) {
+    errors.push(
+      `Ligne ${rowNum} : test « ${row.assessment_ref.trim()} » introuvable parmi les tests de votre institut`
+    );
   }
 
-  if (row.level_label?.trim() && Object.keys(levelMap).length > 0) {
-    const lLabel = row.level_label.trim();
-    if (!levelMap[lLabel] && !levelMap[lLabel.toLowerCase()]) {
-      errors.push(`Ligne ${rowNum}: Niveau "${lLabel}" introuvable. Valeurs possibles: ${[...new Set(Object.keys(levelMap).filter((k) => k === k.toLowerCase()))].join(', ')}`);
+  if (assessmentIri) {
+    const allowed = Object.keys(levelsByAssessment[assessmentIri] || {});
+    if (!row.level_label?.trim()) {
+      errors.push(`Ligne ${rowNum} : niveau manquant (colonne level_label)`);
+    } else if (!findLevelIri(levelsByAssessment, assessmentIri, row.level_label)) {
+      const choices = [...new Set(allowed.filter((k) => k === k.toLowerCase()))];
+      errors.push(
+        choices.length
+          ? `Ligne ${rowNum} : niveau « ${row.level_label.trim()} » introuvable pour ce test. Valeurs possibles : ${choices.join(', ')}`
+          : `Ligne ${rowNum} : ce test n'a aucun niveau, ajoutez-en un avant d'importer des questions`
+      );
     }
   }
 
   if (!row.label?.trim()) {
-    errors.push(`Ligne ${rowNum}: label manquant`);
+    errors.push(`Ligne ${rowNum} : libellé manquant`);
   }
 
   if (!row.text?.trim()) {
-    errors.push(`Ligne ${rowNum}: text manquant`);
+    errors.push(`Ligne ${rowNum} : énoncé manquant`);
+  }
+
+  if (row.max_points?.trim() && !(Number(row.max_points) > 0)) {
+    errors.push(`Ligne ${rowNum} : les points (max_points) doivent être un nombre positif`);
   }
 
   const type = row.type?.trim().toLowerCase();
@@ -162,7 +198,7 @@ function validateRow(row, index, assessmentMap, levelMap) {
   if (type === 'ordering') {
     const items = parseOrderingItems(row);
     if (items.length < 2) {
-      errors.push(`Ligne ${rowNum}: Ordonnancement doit avoir au moins 2 items`);
+      errors.push(`Ligne ${rowNum} : un ordonnancement doit avoir au moins 2 éléments`);
     }
   }
 
@@ -176,12 +212,10 @@ function validateRow(row, index, assessmentMap, levelMap) {
   return errors;
 }
 
-function buildPayload(row, assessmentMap, levelMap) {
+function buildPayload(row, assessmentMap, levelsByAssessment) {
   const type = row.type.trim().toLowerCase();
-  const aRef = row.assessment_ref.trim();
-  const assessmentIri = assessmentMap[aRef] || assessmentMap[aRef.toLowerCase()];
-  const lLabel = row.level_label?.trim();
-  const levelIri = lLabel ? (levelMap[lLabel] || levelMap[lLabel.toLowerCase()]) : null;
+  const assessmentIri = findAssessmentIri(assessmentMap, row.assessment_ref);
+  const levelIri = findLevelIri(levelsByAssessment, assessmentIri, row.level_label);
 
   const base = {
     assessment: assessmentIri,
@@ -191,17 +225,23 @@ function buildPayload(row, assessmentMap, levelMap) {
     text: row.text.trim(),
     instruction: row.instruction?.trim() || null,
     duration: row.duration ? Number(row.duration) : null,
-    maxPoints: row.max_points ? Number(row.max_points) : null,
+    // Points facultatifs : 1 par défaut (l'API exige une valeur positive)
+    maxPoints: row.max_points?.trim() ? Number(row.max_points) : 1,
   };
 
   switch (type) {
     case 'mcq': {
-      const isMultiple = row.is_multiple_answer?.toLowerCase() === 'true';
+      const choices = parseChoices(row);
+      // Colonne vide : réponses multiples si plusieurs choix sont (partiellement) corrects
+      const explicit = row.is_multiple_answer?.trim().toLowerCase();
+      const isMultiple = explicit
+        ? explicit === 'true'
+        : choices.filter((c) => c.weight > 0).length > 1;
       return {
         ...base,
         isMultipleAnswer: isMultiple,
         shuffleChoices: row.shuffle_choices?.toLowerCase() !== 'false',
-        choices: parseChoices(row),
+        choices,
       };
     }
     case 'fill_blank':
@@ -232,7 +272,13 @@ function buildPayload(row, assessmentMap, levelMap) {
 export function QuestionImportForm() {
   const router = useRouter();
   const currentInstitute = useCurrentInstitute();
-  const { assessments } = useGetInstituteAssessments(currentInstitute?.id);
+  const { assessments: instituteAssessments } = useGetInstituteAssessments(currentInstitute?.id);
+
+  // Import possible uniquement dans les tests dont l'institut est propriétaire
+  const assessments = useMemo(
+    () => instituteAssessments.filter((a) => isAssessmentOwner(a, currentInstitute?.id)),
+    [instituteAssessments, currentInstitute?.id]
+  );
 
   const [activeStep, setActiveStep] = useState(0);
   const [parsedRows, setParsedRows] = useState([]);
@@ -244,40 +290,61 @@ export function QuestionImportForm() {
   const [importProgress, setImportProgress] = useState(0);
   const [importResults, setImportResults] = useState(null);
 
-  // Build lookup maps from assessments
-  const { assessmentMap, levelMap } = (() => {
+  // Tables de correspondance : test (réf. ou libellé) -> IRI, et niveaux par test
+  // (niveaux propres + niveaux hérités du test parent)
+  const { assessmentMap, levelsByAssessment } = useMemo(() => {
     const aMap = {};
-    const lMap = {};
+    const lByA = {};
+    const getIri = (a) => a['@id'] || `/api/assessments/${a.id}`;
+
+    const indexLevels = (target, levels) => {
+      (levels || []).forEach((l) => {
+        if (typeof l === 'object' && l.label) {
+          const lIri = l['@id'] || `/api/levels/${l.id}`;
+          target[l.label] = lIri;
+          target[l.label.toLowerCase()] = lIri;
+          if (l.ref) {
+            target[l.ref] = lIri;
+            target[l.ref.toLowerCase()] = lIri;
+          }
+        }
+      });
+    };
+
     assessments.forEach((a) => {
       const ref = a.ref || a.label;
-      const iri = a['@id'] || `/api/assessments/${a.id}`;
-      // Index by ref AND label (case-insensitive)
+      const iri = getIri(a);
       aMap[ref] = iri;
       aMap[ref.toLowerCase()] = iri;
       if (a.label && a.label !== ref) {
         aMap[a.label] = iri;
         aMap[a.label.toLowerCase()] = iri;
       }
-      (a.levels || []).forEach((l) => {
-        if (typeof l === 'object' && l.label) {
-          const lIri = l['@id'] || `/api/levels/${l.id}`;
-          lMap[l.label] = lIri;
-          lMap[l.label.toLowerCase()] = lIri;
-          // Also index by ref if available
-          if (l.ref) {
-            lMap[l.ref] = lIri;
-            lMap[l.ref.toLowerCase()] = lIri;
-          }
-        }
-      });
+
+      const levels = {};
+      indexLevels(levels, a.levels);
+      let parent = a.parent || null;
+      if (typeof parent === 'string') {
+        parent = instituteAssessments.find((p) => getIri(p) === parent) || null;
+      }
+      if (parent) indexLevels(levels, parent.levels);
+      lByA[iri] = levels;
     });
-    return { assessmentMap: aMap, levelMap: lMap };
-  })();
+    return { assessmentMap: aMap, levelsByAssessment: lByA };
+  }, [assessments, instituteAssessments]);
+
+  const resetFile = useCallback(() => {
+    setFileName('');
+    setParsedRows([]);
+    setValidationErrors([]);
+  }, []);
 
   // Step 1 — file upload + parse
   const handleFileUpload = useCallback(
     (event) => {
       const file = event.target.files?.[0];
+      // Vider la valeur : choisir à nouveau le même fichier (corrigé) redéclenche onChange
+      event.target.value = '';
       if (!file) return;
 
       setFileName(file.name);
@@ -290,7 +357,7 @@ export function QuestionImportForm() {
           const rows = results.data;
 
           if (!rows.length) {
-            setValidationErrors(['Le fichier est vide']);
+            setValidationErrors(['Le fichier est vide.']);
             setParsedRows([]);
             return;
           }
@@ -300,7 +367,7 @@ export function QuestionImportForm() {
           const missingCols = BASE_COLUMNS.filter((c) => !headers.includes(c));
           if (missingCols.length > 0) {
             setValidationErrors([
-              `Colonnes manquantes: ${missingCols.join(', ')}. Colonnes trouvées: ${headers.join(', ')}`,
+              `Colonnes manquantes : ${missingCols.join(', ')}. Colonnes trouvées : ${headers.join(', ')}`,
             ]);
             setParsedRows([]);
             return;
@@ -309,7 +376,7 @@ export function QuestionImportForm() {
           // Validate rows
           const errors = [];
           rows.forEach((row, idx) => {
-            errors.push(...validateRow(row, idx, assessmentMap, levelMap));
+            errors.push(...validateRow(row, idx, assessmentMap, levelsByAssessment));
           });
 
           setParsedRows(rows);
@@ -317,12 +384,12 @@ export function QuestionImportForm() {
           setActiveStep(1);
         },
         error: (err) => {
-          setValidationErrors([`Erreur de parsing CSV: ${err.message}`]);
+          setValidationErrors([`Le fichier CSV n'a pas pu être lu : ${err.message}`]);
           setParsedRows([]);
         },
       });
     },
-    [assessmentMap, levelMap]
+    [assessmentMap, levelsByAssessment]
   );
 
   // Step 3 — import
@@ -337,7 +404,7 @@ export function QuestionImportForm() {
     for (let i = 0; i < total; i += 1) {
       const row = parsedRows[i];
       const type = row.type.trim().toLowerCase();
-      const payload = buildPayload(row, assessmentMap, levelMap);
+      const payload = buildPayload(row, assessmentMap, levelsByAssessment);
       const endpoint = TYPE_ENDPOINTS[type];
 
       try {
@@ -345,11 +412,7 @@ export function QuestionImportForm() {
         await axiosInstance.post(endpoint, payload);
         results.success += 1;
       } catch (error) {
-        const msg = error?.response?.data?.['hydra:description']
-          || error?.response?.data?.detail
-          || error.message
-          || 'Erreur inconnue';
-        results.errors.push({ row: i + 2, label: row.label, error: msg });
+        results.errors.push({ row: i + 2, label: row.label, error: getErrorMessage(error) });
       }
 
       setImportProgress(Math.round(((i + 1) / total) * 100));
@@ -359,14 +422,21 @@ export function QuestionImportForm() {
     setImporting(false);
 
     // Invalidate SWR cache so the questions list refreshes
-    globalMutate((key) => typeof key === 'string' && key.includes('/api/questions'), undefined, { revalidate: true });
+    globalMutate(
+      (key) => {
+        const url = Array.isArray(key) ? key[0] : key;
+        return typeof url === 'string' && url.includes('/api/questions');
+      },
+      undefined,
+      { revalidate: true }
+    );
 
     if (results.errors.length === 0) {
       toast.success(`${results.success} questions importées avec succès !`);
     } else {
       toast.warning(`${results.success} importées, ${results.errors.length} erreurs`);
     }
-  }, [parsedRows, assessmentMap, levelMap]);
+  }, [parsedRows, assessmentMap, levelsByAssessment]);
 
   // ------ Renders ------
 
@@ -418,37 +488,44 @@ Pour Appariement : pair_1_left, pair_1_right, pair_2_left, pair_2_right, ...
               Télécharger le modèle CSV
             </Button>
 
-            {fileName && (
-              <Chip label={fileName} onDelete={() => { setFileName(''); setParsedRows([]); setValidationErrors([]); }} />
-            )}
+            {fileName && <Chip label={fileName} onDelete={resetFile} />}
           </Stack>
+
+          {/* Fichier vide, colonnes manquantes ou CSV illisible : affiché dès cette étape */}
+          {validationErrors.length > 0 && (
+            <Alert severity="error">
+              {validationErrors.map((err, idx) => (
+                <Typography key={idx} variant="body2">
+                  {err}
+                </Typography>
+              ))}
+            </Alert>
+          )}
 
           {/* Available assessments & levels */}
           <Alert severity="success" icon={false}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>Tests disponibles (valeurs pour assessment_ref) :</Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>
+              Tests de votre institut (valeurs pour assessment_ref) et niveaux (level_label, obligatoire) :
+            </Typography>
             {assessments.length === 0 ? (
               <Typography variant="body2">Aucun test. Créez-en un d&apos;abord.</Typography>
             ) : (
               <Stack spacing={1}>
                 {assessments.map((a) => {
-                  const levels = (a.levels || []).filter((l) => typeof l === 'object');
+                  const iri = a['@id'] || `/api/assessments/${a.id}`;
+                  const hasLevels = Object.keys(levelsByAssessment[iri] || {}).length > 0;
                   return (
                     <Box key={a.id || a['@id']}>
                       <Chip label={a.ref || a.label} size="small" color="primary" variant="outlined" />
-                      {levels.length > 0 && (
-                        <Typography variant="caption" sx={{ ml: 1 }}>
-                          Niveaux : {levels.map((l) => l.ref || l.label).join(', ')}
-                        </Typography>
-                      )}
+                      <Typography variant="caption" sx={{ ml: 1 }}>
+                        {hasLevels
+                          ? `Niveaux : ${(a.levels || []).filter((l) => typeof l === 'object').map((l) => l.ref || l.label).join(', ') || 'hérités du test parent'}`
+                          : 'Aucun niveau : ajoutez-en un au test avant d’importer des questions'}
+                      </Typography>
                     </Box>
                   );
                 })}
               </Stack>
-            )}
-            {Object.keys(levelMap).length === 0 && assessments.length > 0 && (
-              <Alert severity="warning" sx={{ mt: 1 }}>
-                Aucun niveau détecté sur vos assessments. La colonne level_label sera ignorée.
-              </Alert>
             )}
           </Alert>
         </Stack>
@@ -462,7 +539,7 @@ Pour Appariement : pair_1_left, pair_1_right, pair_2_left, pair_2_right, ...
         <Stack spacing={3}>
           <Stack direction="row" alignItems="center" justifyContent="space-between">
             <Typography variant="h6">
-              Preview — {parsedRows.length} question{parsedRows.length > 1 ? 's' : ''} détectée{parsedRows.length > 1 ? 's' : ''}
+              Aperçu — {parsedRows.length} question{parsedRows.length > 1 ? 's' : ''} détectée{parsedRows.length > 1 ? 's' : ''}
             </Typography>
 
             <Stack direction="row" spacing={1}>
@@ -516,7 +593,7 @@ Pour Appariement : pair_1_left, pair_1_right, pair_2_left, pair_2_right, ...
                     <TableCell>Type</TableCell>
                     <TableCell>Test</TableCell>
                     <TableCell>Niveau</TableCell>
-                    <TableCell>Label</TableCell>
+                    <TableCell>Libellé</TableCell>
                     <TableCell>Détails</TableCell>
                   </TableRow>
                 </TableHead>
@@ -537,7 +614,7 @@ Pour Appariement : pair_1_left, pair_1_right, pair_2_left, pair_2_right, ...
                         <TableCell>
                           {type === 'mcq' && `${parseChoices(row).length} choix`}
                           {type === 'fill_blank' && `${parseBlankSlots(row).length} trou(s)`}
-                          {type === 'ordering' && `${parseOrderingItems(row).length} items`}
+                          {type === 'ordering' && `${parseOrderingItems(row).length} éléments`}
                           {type === 'matching' && `${parseMatchingPairs(row).length} paires`}
                         </TableCell>
                       </TableRow>
@@ -592,7 +669,7 @@ Pour Appariement : pair_1_left, pair_1_right, pair_2_left, pair_2_right, ...
                     <TableHead>
                       <TableRow>
                         <TableCell>Ligne</TableCell>
-                        <TableCell>Label</TableCell>
+                        <TableCell>Libellé</TableCell>
                         <TableCell>Erreur</TableCell>
                       </TableRow>
                     </TableHead>
@@ -675,7 +752,7 @@ function downloadTemplate() {
     ['mcq', 'TOEIC', 'B1', 'Grammaire - past simple', 'She ___ to the store yesterday.', '', '30', '1', 'false', 'true', 'went', '1', '', 'go', '0', '', 'goes', '0', '', 'going', '0', '', '', '', '', '', '', '', '', '', '', '', '', ''],
     ['fill_blank', 'TOEIC', 'A2', 'Conjugaison - present simple', 'She ___ to school every day.', '', '30', '1', '', '', '', '', '', '', '', '', '', '', '', '', '___', 'goes|goes to', 'false', 'false', '', '', '', '', '', '', '', '', ''],
     ['ordering', 'TOEIC', 'B1', 'Remettre la phrase en ordre', 'Remettez les mots dans le bon ordre', '', '45', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'true', 'The', 'cat', 'sat', 'on', '', '', '', ''],
-    ['matching', 'TOEIC', 'A2', 'Associer les contraires', 'Associez chaque mot a son contraire', '', '60', '2', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'true', '', '', '', '', 'hot', 'cold', 'big', 'small'],
+    ['matching', 'TOEIC', 'A2', 'Associer les contraires', 'Associez chaque mot à son contraire', '', '60', '2', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'true', '', '', '', '', 'hot', 'cold', 'big', 'small'],
   ];
 
   const csvContent = [

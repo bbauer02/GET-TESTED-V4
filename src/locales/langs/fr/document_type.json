@@ -23,5 +23,8 @@
   "create_success": "Type de document créé avec succès !",
   "edit_success": "Type de document modifié avec succès !",
   "create_error": "Erreur lors de la création",
-  "edit_error": "Erreur lors de la modification"
+  "edit_error": "Erreur lors de la modification",
+  "not_found_title": "Type de document introuvable",
+  "not_found_description": "Ce type de document n'existe pas ou a été supprimé.",
+  "back_to_list": "Retour à la liste"
 }

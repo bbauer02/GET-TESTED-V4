@@ -1,6 +1,7 @@
 'use client';
 
 import { z } from 'zod';
+import { mutate } from 'swr';
 import { toast } from 'sonner';
 import { useForm } from 'react-hook-form';
 import { useMemo, useEffect } from 'react';
@@ -17,7 +18,7 @@ import { useRouter } from 'src/routes/hooks';
 import axiosInstance, { endpoints } from 'src/lib/axios';
 import { useGetDocumentTypes } from 'src/actions/document-template';
 
-import { Form, Field } from 'src/components/hook-form';
+import { Form, Field, schemaUtils } from 'src/components/hook-form';
 import { MergeField } from 'src/components/editor/extension/merge-field';
 import { MergeFieldBlock } from 'src/components/editor/components/merge-field-block';
 
@@ -30,7 +31,11 @@ import { MERGE_FIELD_CATEGORIES } from './utils/merge-fields';
 const DocumentTemplateSchema = z.object({
   label: z.string().min(1, { message: 'Le nom est requis' }),
   documentType: z.string().min(1, { message: 'Le type est requis' }),
-  content: z.string().min(1, { message: 'Le contenu est requis' }),
+  // Tiptap renvoie « <p></p> » quand on efface tout : on valide le texte sans balises
+  content: schemaUtils.editor({ error: 'Le contenu est requis' }).refine(
+    (val) => val.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim() !== '' || /<img|data-merge/i.test(val),
+    { message: 'Le contenu est requis' }
+  ),
 });
 
 // ----------------------------------------------------------------------
@@ -79,13 +84,19 @@ export function DocumentTemplateCreateEditForm({ currentTemplate, instituteId })
   const onSubmit = handleSubmit(async (data) => {
     try {
       if (isEdit) {
-        await axiosInstance.patch(`${endpoints.documentTemplate.details}/${currentTemplate.id}`, data, {
+        const detailsUrl = `${endpoints.documentTemplate.details}/${currentTemplate.id}`;
+        const res = await axiosInstance.patch(detailsUrl, data, {
           headers: { 'Content-Type': 'application/merge-patch+json' },
         });
+        // Cache du détail mis à jour : un second enregistrement ne réécrit pas les anciennes valeurs
+        await mutate(detailsUrl, res.data, { revalidate: false });
         toast.success('Modèle mis à jour !');
       } else {
         await axiosInstance.post(endpoints.documentTemplate.create(instituteId), data);
         toast.success('Modèle créé !');
+      }
+      if (instituteId) {
+        await mutate(endpoints.documentTemplate.list(instituteId));
       }
       router.push(paths.dashboard.espaceInstitut.documents);
     } catch (error) {

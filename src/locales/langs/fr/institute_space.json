@@ -97,7 +97,7 @@
   "cancel": "Annuler",
   "add_skill": "Ajouter une compétence",
   "new_skill": "Nouvelle compétence",
-  "skill_label_required": "Le label est requis.",
+  "skill_label_required": "Le libellé est requis.",
   "skill_created": "Compétence créée !",
   "skill_creation_error": "Erreur lors de la création.",
   "create_skill": "Créer la compétence",

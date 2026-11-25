@@ -17,9 +17,11 @@ import { useAuthContext } from 'src/auth/hooks';
 export function useNotifications() {
   const { user } = useAuthContext();
   const instituteId = user?.currentInstitute?.id;
+  // Factures de l'institut : réservées à son administrateur (refusées par l'API aux autres rôles)
+  const canSeeInvoices = !!user?.roles?.includes('institute_admin');
 
   const { sessions } = useGetInstituteSessions(instituteId);
-  const { invoices } = useGetInstituteInvoices(instituteId);
+  const { invoices } = useGetInstituteInvoices(canSeeInvoices ? instituteId : null);
 
   const notifications = useMemo(() => {
     const items = [];
@@ -38,7 +40,7 @@ export function useNotifications() {
           category: 'Session',
           isUnRead: daysUntil <= 2,
           createdAt: now.subtract(1, 'hour').toISOString(),
-          title: `<p>La session <strong>${escapeHtml(session.assessment?.label || 'Assessment')}</strong> commence ${daysUntil === 0 ? "aujourd'hui" : `dans ${daysUntil} jour${daysUntil > 1 ? 's' : ''}`}</p>`,
+          title: `<p>La session <strong>${escapeHtml(session.assessment?.label || 'Test')}</strong> commence ${daysUntil === 0 ? "aujourd'hui" : `dans ${daysUntil} jour${daysUntil > 1 ? 's' : ''}`}</p>`,
           avatarUrl: null,
         });
       }
@@ -56,37 +58,31 @@ export function useNotifications() {
           category: 'Session',
           isUnRead: enrolled / capacity >= 0.9,
           createdAt: now.subtract(2, 'hour').toISOString(),
-          title: `<p>Session <strong>${escapeHtml(session.assessment?.label || 'Assessment')}</strong> : ${enrolled}/${capacity} places occupées</p>`,
+          title: `<p>Session <strong>${escapeHtml(session.assessment?.label || 'Test')}</strong> : ${enrolled}/${capacity} places occupées</p>`,
           avatarUrl: null,
         });
       }
     });
 
-    // Pending invoices
+    // Factures émises non réglées (les brouillons et les avoirs ne sont pas à payer) ;
+    // « en retard » une fois la date d'échéance dépassée
     (invoices || []).forEach((inv) => {
-      if (inv.status === 'PENDING' || inv.status === 'DRAFT') {
-        items.push({
-          id: `invoice-pending-${inv.id}`,
-          type: 'payment',
-          category: 'Facture',
-          isUnRead: true,
-          createdAt: inv.invoiceDate || inv.createdAt || now.toISOString(),
-          title: `<p>Facture <strong>${escapeHtml(inv.invoiceNumber || inv.reference || '')}</strong> en attente de paiement</p>`,
-          avatarUrl: null,
-        });
-      }
+      if (inv.status !== 'ISSUED' || inv.invoiceType === 'CREDIT_NOTE') return;
 
-      if (inv.status === 'OVERDUE') {
-        items.push({
-          id: `invoice-overdue-${inv.id}`,
-          type: 'payment',
-          category: 'Facture',
-          isUnRead: true,
-          createdAt: inv.invoiceDate || inv.createdAt || now.toISOString(),
-          title: `<p>Facture <strong>${escapeHtml(inv.invoiceNumber || inv.reference || '')}</strong> en retard de paiement</p>`,
-          avatarUrl: null,
-        });
-      }
+      const number = escapeHtml(inv.invoiceNumber || '');
+      const isOverdue = !!inv.paymentDueDate && dayjs(inv.paymentDueDate).isBefore(now, 'day');
+
+      items.push({
+        id: `invoice-${isOverdue ? 'overdue' : 'pending'}-${inv.id}`,
+        type: 'invoice',
+        category: 'Facture',
+        isUnRead: true,
+        createdAt: inv.invoiceDate || inv.createdAt || now.toISOString(),
+        title: isOverdue
+          ? `<p>Facture <strong>${number}</strong> en retard de paiement (échéance le ${dayjs(inv.paymentDueDate).format('DD/MM/YYYY')})</p>`
+          : `<p>Facture <strong>${number}</strong> en attente de paiement</p>`,
+        avatarUrl: null,
+      });
     });
 
     // Sort by date desc

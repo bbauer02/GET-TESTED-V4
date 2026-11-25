@@ -3,12 +3,13 @@
 import { toast } from 'sonner';
 import { varAlpha } from 'minimal-shared/utils';
 import { useBoolean } from 'minimal-shared/hooks';
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Grid from '@mui/material/Grid';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
@@ -47,6 +48,7 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 import { ConfirmDialog } from 'src/components/custom-dialog';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useTable, TableHeadCustom, TablePaginationCustom } from 'src/components/table';
@@ -67,6 +69,33 @@ const STATUS_LABELS = {
   LOCKED: 'Verrouillé',
   ARCHIVED: 'Archivé',
 };
+
+const MODE_LABELS = {
+  FIXED: 'Fixe',
+  GENERATED: 'Généré',
+};
+
+// Ligne d'un sujet (API Platform : /api/subject_questions/{id})
+const subjectQuestionUrl = (id) => `/api/subject_questions/${id}`;
+
+function getQuestionPoints(sq) {
+  return sq.pointsOverride ?? sq.question?.maxPoints ?? 0;
+}
+
+// Durée des questions : en secondes côté API
+function formatDuration(seconds) {
+  if (!seconds) return '—';
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
+}
+
+function getLevelLabel(level) {
+  if (!level) return null;
+  if (typeof level === 'object') return level.label || null;
+  return null;
+}
 
 const QUESTION_TYPE_LABELS = {
   mcq: 'QCM',
@@ -111,13 +140,13 @@ export function InstituteSubjectComposeView() {
   const [editPassingScore, setEditPassingScore] = useState('');
   const [titleDirty, setTitleDirty] = useState(false);
 
-  // Sync fields when subject loads
+  // Sync fields when subject loads (l'API nomme le titre « titre »)
   const subjectId = subject?.id;
-  const subjectTitle = subject?.title || '';
+  const subjectTitle = subject?.titre || '';
   const subjectDescription = subject?.description || '';
   const subjectPassingScore = subject?.passingScore ?? '';
 
-  useMemo(() => {
+  useEffect(() => {
     if (!titleDirty && subjectId) {
       setEditTitle(subjectTitle);
       setEditDescription(subjectDescription);
@@ -148,7 +177,8 @@ export function InstituteSubjectComposeView() {
         seedCount += 1;
       } else {
         questionCount += 1;
-        totalPoints += sq.pointsOverride ?? sq.question?.points ?? 0;
+        // Même calcul que l'API au verrouillage : surcharge, sinon points de la question
+        totalPoints += Number(getQuestionPoints(sq)) || 0;
       }
       totalDuration += sq.question?.duration ?? 0;
     });
@@ -181,9 +211,9 @@ export function InstituteSubjectComposeView() {
       await axiosInstance.patch(
         endpoints.subject.details(subject.id),
         {
-          title: editTitle,
+          titre: editTitle,
           description: editDescription,
-          passingScore: editPassingScore ? Number(editPassingScore) : null,
+          passingScore: editPassingScore !== '' ? Number(editPassingScore) : null,
         },
         { headers: { 'Content-Type': 'application/merge-patch+json' } }
       );
@@ -201,7 +231,7 @@ export function InstituteSubjectComposeView() {
   const handleRemoveQuestion = useCallback(
     async (subjectQuestionId) => {
       try {
-        await axiosInstance.delete(`/api/subject-questions/${subjectQuestionId}`);
+        await axiosInstance.delete(subjectQuestionUrl(subjectQuestionId));
         toast.success('Question retirée du sujet');
         subjectMutate();
       } catch (error) {
@@ -217,7 +247,7 @@ export function InstituteSubjectComposeView() {
       try {
         const newSeed = !(subjectQuestion.isSeed || subjectQuestion.seed);
         await axiosInstance.patch(
-          `/api/subject-questions/${subjectQuestion.id}`,
+          subjectQuestionUrl(subjectQuestion.id),
           { isSeed: newSeed },
           { headers: { 'Content-Type': 'application/merge-patch+json' } }
         );
@@ -229,13 +259,19 @@ export function InstituteSubjectComposeView() {
     [subjectMutate]
   );
 
-  // ---- Update points override ----
+  // ---- Update points override (enregistré à la sortie du champ) ----
   const handlePointsOverride = useCallback(
     async (subjectQuestion, value) => {
+      const next = value === '' || value === null ? null : Number(value);
+      if (next !== null && (Number.isNaN(next) || next < 0)) {
+        toast.error('Les points doivent être un nombre positif');
+        return;
+      }
+      if (next === (subjectQuestion.pointsOverride ?? null)) return;
       try {
         await axiosInstance.patch(
-          `/api/subject-questions/${subjectQuestion.id}`,
-          { pointsOverride: value ? Number(value) : null },
+          subjectQuestionUrl(subjectQuestion.id),
+          { pointsOverride: next },
           { headers: { 'Content-Type': 'application/merge-patch+json' } }
         );
         subjectMutate();
@@ -246,25 +282,27 @@ export function InstituteSubjectComposeView() {
     [subjectMutate]
   );
 
-  // ---- Move question (reorder) ----
+  // ---- Move question (reorder) : l'API reçoit l'ordre complet et renumérote 1..N ----
+  const [reordering, setReordering] = useState(false);
   const handleMoveQuestion = useCallback(
-    async (subjectQuestion, direction) => {
-      const currentPos = subjectQuestion.position ?? 0;
-      const newPos = direction === 'up' ? currentPos - 1 : currentPos + 1;
-      if (newPos < 0 || newPos >= subjectQuestions.length) return;
+    async (index, direction) => {
+      const target = direction === 'up' ? index - 1 : index + 1;
+      if (target < 0 || target >= subjectQuestions.length) return;
 
+      const order = subjectQuestions.map((sq) => sq.id);
+      [order[index], order[target]] = [order[target], order[index]];
+
+      setReordering(true);
       try {
-        await axiosInstance.patch(
-          `/api/subject-questions/${subjectQuestion.id}`,
-          { position: newPos },
-          { headers: { 'Content-Type': 'application/merge-patch+json' } }
-        );
-        subjectMutate();
+        await axiosInstance.post(`${endpoints.subject.questions(subject.id)}/reorder`, { order });
+        await subjectMutate();
       } catch (error) {
-        toast.error(getErrorMessage(error));
+        toast.error(getErrorMessage(error, "L'ordre des questions n'a pas pu être modifié."));
+      } finally {
+        setReordering(false);
       }
     },
-    [subjectQuestions.length, subjectMutate]
+    [subjectQuestions, subject?.id, subjectMutate]
   );
 
   // ---- Lock subject ----
@@ -297,17 +335,34 @@ export function InstituteSubjectComposeView() {
     );
   }
 
-  // ---- No subject yet ----
-  if (!subject || subjectError) {
+  const breadcrumbLinks = [
+    { name: 'Tableau de bord', href: paths.dashboard.root },
+    { name: currentInstitute?.label || 'Institut', href: paths.dashboard.espaceInstitut.root },
+    { name: 'Sessions', href: paths.dashboard.espaceInstitut.sessions },
+    { name: 'Composition du sujet' },
+  ];
+
+  // ---- Erreur de chargement (403, 500…) : pas de bouton « Créer le sujet » ----
+  if (subjectError) {
     return (
       <DashboardContent>
         <CustomBreadcrumbs
           heading="Composition du sujet"
-          links={[
-            { name: 'Tableau de bord', href: paths.dashboard.root },
-            { name: currentInstitute?.label || 'Institut', href: paths.dashboard.espaceInstitut.root },
-            { name: 'Composition du sujet' },
-          ]}
+          links={breadcrumbLinks}
+          sx={{ mb: { xs: 3, md: 5 } }}
+        />
+        <LoadErrorContent error={subjectError} onRetry={subjectMutate} />
+      </DashboardContent>
+    );
+  }
+
+  // ---- No subject yet ----
+  if (!subject) {
+    return (
+      <DashboardContent>
+        <CustomBreadcrumbs
+          heading="Composition du sujet"
+          links={breadcrumbLinks}
           sx={{ mb: { xs: 3, md: 5 } }}
         />
 
@@ -330,6 +385,17 @@ export function InstituteSubjectComposeView() {
     );
   }
 
+  // ---- Conditions du verrouillage (mêmes règles que l'API) ----
+  const lockBlockers = [];
+  if (stats.questionCount === 0) {
+    lockBlockers.push('ajoutez au moins une question notée (hors questions test)');
+  }
+  if (subject.passingScore === null || subject.passingScore === undefined) {
+    lockBlockers.push('enregistrez un score de réussite');
+  } else if (subject.passingScore > stats.totalPoints) {
+    lockBlockers.push('le score de réussite ne doit pas dépasser le total des points');
+  }
+
   // ---- Render subject header ----
   const renderHeader = (
     <Card sx={{ mb: 3 }}>
@@ -337,13 +403,13 @@ export function InstituteSubjectComposeView() {
         title={
           <Stack direction="row" alignItems="center" spacing={1.5}>
             <Typography variant="h6">
-              {subject.title || 'Sujet sans titre'}
+              {subject.titre || 'Sujet sans titre'}
             </Typography>
             <Label color={STATUS_COLORS[subject.status] || 'default'}>
               {STATUS_LABELS[subject.status] || subject.status}
             </Label>
             {subject.mode && (
-              <Chip label={subject.mode} size="small" variant="outlined" />
+              <Chip label={MODE_LABELS[subject.mode] || subject.mode} size="small" variant="outlined" />
             )}
           </Stack>
         }
@@ -358,15 +424,25 @@ export function InstituteSubjectComposeView() {
               >
                 Ajouter une question
               </Button>
-              <Button
-                variant="contained"
-                color="warning"
-                startIcon={<Iconify icon="solar:lock-bold" />}
-                onClick={lockDialog.onTrue}
-                disabled={subjectQuestions.length === 0}
+              <Tooltip
+                title={
+                  lockBlockers.length
+                    ? `Pour verrouiller : ${lockBlockers.join(' ; ')}.`
+                    : ''
+                }
               >
-                Verrouiller
-              </Button>
+                <span>
+                  <Button
+                    variant="contained"
+                    color="warning"
+                    startIcon={<Iconify icon="solar:lock-bold" />}
+                    onClick={lockDialog.onTrue}
+                    disabled={lockBlockers.length > 0 || titleDirty}
+                  >
+                    Verrouiller
+                  </Button>
+                </span>
+              </Tooltip>
             </Stack>
           )
         }
@@ -375,6 +451,12 @@ export function InstituteSubjectComposeView() {
       {isDraft && (
         <CardContent>
           <Stack spacing={2}>
+            {lockBlockers.length > 0 && (
+              <Alert severity="info">
+                Avant de verrouiller le sujet : {lockBlockers.join(' ; ')}.
+              </Alert>
+            )}
+
             <TextField
               label="Titre du sujet"
               value={editTitle}
@@ -401,7 +483,7 @@ export function InstituteSubjectComposeView() {
 
             <Stack direction="row" spacing={2} alignItems="center">
               <TextField
-                label="Score de passage"
+                label="Score de réussite"
                 value={editPassingScore}
                 onChange={(e) => {
                   setEditPassingScore(e.target.value);
@@ -449,12 +531,12 @@ export function InstituteSubjectComposeView() {
         <Stack spacing={2}>
           <StatRow
             icon="solar:question-circle-bold"
-            label="Questions (hors seed)"
+            label="Questions notées"
             value={stats.questionCount}
           />
           <StatRow
             icon="solar:test-tube-bold"
-            label="Questions seed"
+            label="Questions test (non notées)"
             value={stats.seedCount}
           />
           <StatRow
@@ -464,13 +546,13 @@ export function InstituteSubjectComposeView() {
           />
           <StatRow
             icon="solar:medal-ribbon-bold"
-            label="Score de passage"
+            label="Score de réussite"
             value={subject.passingScore ?? '—'}
           />
           <StatRow
             icon="solar:clock-circle-bold"
             label="Durée estimée"
-            value={stats.totalDuration > 0 ? `${stats.totalDuration} min` : '—'}
+            value={formatDuration(stats.totalDuration)}
           />
         </Stack>
       </CardContent>
@@ -509,7 +591,8 @@ export function InstituteSubjectComposeView() {
             const question = sq.question || {};
             const qType = question.type || question.questionType || '—';
             const isSeed = sq.isSeed || sq.seed;
-            const points = sq.pointsOverride ?? question.points ?? 0;
+            const points = getQuestionPoints(sq);
+            const levelLabel = getLevelLabel(question.level);
 
             return (
               <Stack
@@ -531,15 +614,15 @@ export function InstituteSubjectComposeView() {
                   <Stack spacing={0}>
                     <IconButton
                       size="small"
-                      disabled={index === 0}
-                      onClick={() => handleMoveQuestion(sq, 'up')}
+                      disabled={index === 0 || reordering}
+                      onClick={() => handleMoveQuestion(index, 'up')}
                     >
                       <Iconify icon="solar:alt-arrow-up-bold" width={16} />
                     </IconButton>
                     <IconButton
                       size="small"
-                      disabled={index === subjectQuestions.length - 1}
-                      onClick={() => handleMoveQuestion(sq, 'down')}
+                      disabled={index === subjectQuestions.length - 1 || reordering}
+                      onClick={() => handleMoveQuestion(index, 'down')}
                     >
                       <Iconify icon="solar:alt-arrow-down-bold" width={16} />
                     </IconButton>
@@ -556,7 +639,7 @@ export function InstituteSubjectComposeView() {
                     flexShrink: 0,
                   }}
                 >
-                  {(sq.position ?? index) + 1}
+                  {index + 1}
                 </Typography>
 
                 {/* Question info */}
@@ -571,14 +654,14 @@ export function InstituteSubjectComposeView() {
                     >
                       {QUESTION_TYPE_LABELS[qType] || qType}
                     </Label>
-                    {question.level && (
+                    {levelLabel && (
                       <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                        {typeof question.level === 'object' ? question.level.label : question.level}
+                        {levelLabel}
                       </Typography>
                     )}
                     {isSeed && (
                       <Label color="info" variant="soft">
-                        Seed
+                        Question test (non notée)
                       </Label>
                     )}
                   </Stack>
@@ -586,18 +669,11 @@ export function InstituteSubjectComposeView() {
 
                 {/* Points */}
                 {isDraft ? (
-                  <TextField
-                    size="small"
-                    type="number"
-                    value={sq.pointsOverride ?? ''}
-                    placeholder={String(question.points ?? 0)}
-                    onChange={(e) => handlePointsOverride(sq, e.target.value)}
-                    sx={{ width: 80 }}
-                    slotProps={{
-                      input: {
-                        endAdornment: <InputAdornment position="end">pt</InputAdornment>,
-                      },
-                    }}
+                  <PointsOverrideField
+                    key={`${sq.id}-${sq.pointsOverride ?? ''}`}
+                    subjectQuestion={sq}
+                    placeholder={String(question.maxPoints ?? 0)}
+                    onSave={handlePointsOverride}
                   />
                 ) : (
                   <Typography variant="subtitle2" sx={{ flexShrink: 0 }}>
@@ -607,7 +683,13 @@ export function InstituteSubjectComposeView() {
 
                 {/* Seed toggle */}
                 {isDraft && (
-                  <Tooltip title={isSeed ? 'Désactiver seed' : 'Activer seed'}>
+                  <Tooltip
+                    title={
+                      isSeed
+                        ? 'Question test (non notée) : cliquer pour la compter dans la note'
+                        : 'Faire de cette question une question test (non notée)'
+                    }
+                  >
                     <Switch
                       size="small"
                       checked={!!isSeed}
@@ -675,7 +757,7 @@ export function InstituteSubjectComposeView() {
         open={lockDialog.value}
         onClose={lockDialog.onFalse}
         title="Verrouiller le sujet"
-        content="Une fois verrouillé, le sujet ne pourra plus être modifié. Les questions seront figées. Voulez-vous continuer ?"
+        content={`Une fois verrouillé, le sujet ne pourra plus être modifié : ses ${subjectQuestions.length} question(s) seront figées (total : ${stats.totalPoints} points, score de réussite : ${subject.passingScore ?? '—'}). Voulez-vous continuer ?`}
         action={
           <LoadingButton
             variant="contained"
@@ -688,6 +770,38 @@ export function InstituteSubjectComposeView() {
         }
       />
     </DashboardContent>
+  );
+}
+
+// ----------------------------------------------------------------------
+
+// Champ de surcharge des points : état local, enregistrement à la sortie du champ (ou Entrée)
+function PointsOverrideField({ subjectQuestion, placeholder, onSave }) {
+  const [value, setValue] = useState(
+    subjectQuestion.pointsOverride === null || subjectQuestion.pointsOverride === undefined
+      ? ''
+      : String(subjectQuestion.pointsOverride)
+  );
+
+  return (
+    <TextField
+      size="small"
+      type="number"
+      value={value}
+      placeholder={placeholder}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => onSave(subjectQuestion, value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.target.blur();
+      }}
+      sx={{ width: 96 }}
+      slotProps={{
+        htmlInput: { min: 0, step: 0.5 },
+        input: {
+          endAdornment: <InputAdornment position="end">pt</InputAdornment>,
+        },
+      }}
+    />
   );
 }
 
@@ -741,10 +855,8 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
     return ids;
   }, [subjectQuestions]);
 
-  // Get assessment from subject/scheduledExam for filtering
-  const subjectAssessmentId = subject?.scheduledExam?.exam?.assessment?.id
-    || subject?.scheduledExam?.exam?.assessment?.['@id']
-    || null;
+  // Test de la session (exposé par l'API) : seules ses questions peuvent être ajoutées
+  const subjectAssessmentId = subject?.assessmentId || null;
 
   // Filter questions
   const filteredQuestions = useMemo(() => {
@@ -762,7 +874,9 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
     // Filter by assessment if known
     if (subjectAssessmentId) {
       result = result.filter((q) => {
-        const aId = q.assessment?.id || q.assessment?.['@id'];
+        const a = q.assessment;
+        const aId =
+          typeof a === 'string' ? a.split('/').pop() : a?.id || a?.['@id']?.split('/').pop();
         return aId === subjectAssessmentId;
       });
     }
@@ -791,10 +905,16 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
     table.page * table.rowsPerPage + table.rowsPerPage
   );
 
-  // Level options from available questions
+  // Level options : niveaux des questions du test de la session
   const levelOptions = useMemo(() => {
     const map = new Map();
     questions.forEach((q) => {
+      if (subjectAssessmentId) {
+        const a = q.assessment;
+        const aId =
+          typeof a === 'string' ? a.split('/').pop() : a?.id || a?.['@id']?.split('/').pop();
+        if (aId !== subjectAssessmentId) return;
+      }
       const level = q.level;
       if (level && typeof level === 'object') {
         const key = level.id || level['@id'];
@@ -804,7 +924,7 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
       }
     });
     return Array.from(map, ([value, label]) => ({ value, label }));
-  }, [questions]);
+  }, [questions, subjectAssessmentId]);
 
   // Add question
   const [adding, setAdding] = useState(null);
@@ -813,8 +933,10 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
       const questionId = question.id;
       setAdding(questionId);
       try {
+        // position 0 : l'API place la question en fin de sujet
         await axiosInstance.post(endpoints.subject.questions(subject.id), {
           question: `/api/questions/${questionId}`,
+          position: 0,
         });
         toast.success('Question ajoutée au sujet');
         onSuccess();
@@ -916,7 +1038,10 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
                 ) : filteredQuestions.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={ADD_TABLE_HEAD.length}>
-                      <EmptyContent title="Aucune question disponible" />
+                      <EmptyContent
+                        title="Aucune question disponible"
+                        description="Seules les questions du test de la session, en pré-test ou calibrées, peuvent être ajoutées. Passez vos brouillons en pré-test depuis la banque de questions."
+                      />
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -940,8 +1065,8 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
                         <TableCell>
                           {typeof q.level === 'object' ? q.level?.label : q.level || '—'}
                         </TableCell>
-                        <TableCell>{q.points ?? '—'}</TableCell>
-                        <TableCell>{q.duration ? `${q.duration}m` : '—'}</TableCell>
+                        <TableCell>{q.maxPoints ?? '—'}</TableCell>
+                        <TableCell>{formatDuration(q.duration)}</TableCell>
                         <TableCell>
                           <LoadingButton
                             size="small"

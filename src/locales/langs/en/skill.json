@@ -31,5 +31,11 @@
   "create_success": "Skill created successfully!",
   "edit_success": "Skill updated successfully!",
   "create_error": "Error creating skill",
-  "edit_error": "Error updating skill"
+  "edit_error": "Error updating skill",
+  "label_assessment": "Test",
+  "no_assessment": "No test",
+  "no_parent": "No skill in this test",
+  "not_found_title": "Skill not found",
+  "not_found_description": "This skill does not exist or has been deleted.",
+  "back_to_list": "Back to list"
 }

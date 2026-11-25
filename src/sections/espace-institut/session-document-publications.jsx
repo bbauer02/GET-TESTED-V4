@@ -41,9 +41,13 @@ import { openPrintWindow, renderDocumentTemplate } from './utils/render-document
 
 // ----------------------------------------------------------------------
 
-export function SessionDocumentPublications({ session, onMutate }) {
+export function SessionDocumentPublications({ session, membershipRole: membershipRoleProp, onMutate }) {
   const { t } = useTranslate('session_management');
   const currentInstitute = useCurrentInstitute();
+
+  // Publier / retirer un document : administration et personnel (mêmes règles que l'API)
+  const membershipRole = membershipRoleProp ?? currentInstitute?.membershipRole;
+  const canPublish = membershipRole === 'ADMIN' || membershipRole === 'STAFF';
 
   const instituteId = toEntityId(session?.institute) || currentInstitute?.id;
   const { institute } = useGetInstituteFiche(instituteId);
@@ -169,11 +173,13 @@ export function SessionDocumentPublications({ session, onMutate }) {
                         {t('auto')}
                       </Label>
                     )}
-                    <Switch
-                      checked={isPublished}
-                      onChange={() => handleToggle(dt, isPublished, pub)}
-                      size="small"
-                    />
+                    {canPublish && (
+                      <Switch
+                        checked={isPublished}
+                        onChange={() => handleToggle(dt, isPublished, pub)}
+                        size="small"
+                      />
+                    )}
                   </Stack>
                 </Stack>
               );

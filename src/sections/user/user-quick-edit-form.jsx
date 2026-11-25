@@ -38,8 +38,8 @@ const UserQuickEditSchema = z.object({
   active: z.boolean(),
   verified: z.boolean(),
   avatar: z.any().nullable(),
-  firstname: z.string().min(1, { error: 'Le prénom est requis !' }),
-  lastname: z.string().min(1, { error: 'Le nom est requis !' }),
+  firstname: z.string().trim().min(1, { error: 'Le prénom est requis !' }),
+  lastname: z.string().trim().min(1, { error: 'Le nom est requis !' }),
   email: schemaUtils.email({ error: 'Email invalide !' }),
   civility: z.string(),
   platformRole: z.string(),
@@ -62,6 +62,9 @@ export function UserQuickEditForm({ currentUser, open, onClose }) {
   const { t } = useTranslate('user');
 
   const { user: authUser, checkUserSession } = useAuthContext();
+
+  // L'administrateur ne peut ni désactiver son propre compte ni modifier son propre rôle
+  const isSelf = !!currentUser?.id && currentUser.id === authUser?.id;
 
   const ROLE_OPTIONS = [
     { value: 'USER', label: t('role_user') },
@@ -128,13 +131,12 @@ export function UserQuickEditForm({ currentUser, open, onClose }) {
 
       const parsed = data.phone ? parsePhoneNumber(data.phone) : null;
       const payload = {
-        isActive: data.active,
         isVerified: data.verified,
         firstname: data.firstname,
         lastname: data.lastname,
         email: data.email,
         civility: data.civility || null,
-        platformRole: data.platformRole || 'USER',
+        ...(isSelf ? {} : { isActive: data.active, platformRole: data.platformRole || 'USER' }),
         phone: parsed?.nationalNumber || (data.phone?.startsWith('+') ? null : data.phone) || null,
         phoneCountryCode: parsed ? `+${parsed.countryCallingCode}` : null,
         gender: data.gender || null,
@@ -155,7 +157,11 @@ export function UserQuickEditForm({ currentUser, open, onClose }) {
         headers: { 'Content-Type': 'application/merge-patch+json' },
       });
 
-      await mutate(endpoints.user.list);
+      // Liste et compteurs (clés paginées [url, { params }])
+      await mutate(
+        (key) =>
+          key === endpoints.user.list || (Array.isArray(key) && key[0] === endpoints.user.list)
+      );
 
       if (currentUser?.id === authUser?.id) {
         await checkUserSession?.();
@@ -187,8 +193,15 @@ export function UserQuickEditForm({ currentUser, open, onClose }) {
             </Alert>
           )}
 
+          {isSelf && (
+            <Alert variant="outlined" severity="info" sx={{ mb: 3 }}>
+              {t('self_edit_hint')}
+            </Alert>
+          )}
+
           <Field.Switch
             name="active"
+            disabled={isSelf}
             labelPlacement="start"
             label={
               <>
@@ -227,7 +240,7 @@ export function UserQuickEditForm({ currentUser, open, onClose }) {
               gridTemplateColumns: { xs: 'repeat(1, 1fr)', sm: 'repeat(2, 1fr)' },
             }}
           >
-            <Field.Select name="platformRole" label={t('label_role')}>
+            <Field.Select name="platformRole" label={t('label_role')} disabled={isSelf}>
               {ROLE_OPTIONS.map((option) => (
                 <MenuItem key={option.value} value={option.value}>
                   {option.label}
@@ -281,7 +294,9 @@ export function UserQuickEditForm({ currentUser, open, onClose }) {
                     input: {
                       startAdornment: watchLang ? (
                         <InputAdornment position="start">
-                          <FlagIcon code={LANGUAGES.find((l) => l.code === watchLang)?.countryCode} />
+                          <FlagIcon
+                            code={LANGUAGES.find((l) => l.code === watchLang)?.countryCode}
+                          />
                         </InputAdornment>
                       ) : null,
                     },

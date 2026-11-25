@@ -1,12 +1,9 @@
 import useSWR from 'swr';
 import { useMemo } from 'react';
 
-import axiosInstance, {
-  fetcher,
-  endpoints,
-  extractMembers,
-  extractTotalItems,
-} from 'src/lib/axios';
+import axiosInstance, { fetcher, endpoints, extractMembers } from 'src/lib/axios';
+
+import { fetchAllMembers } from './skill';
 
 // ----------------------------------------------------------------------
 
@@ -15,6 +12,26 @@ const swrOptions = {
   revalidateOnFocus: false,
   revalidateOnReconnect: false,
 };
+
+// Listes complètes (toutes les pages de l'API, 100 par page) : clé SWR [url, 'all']
+const allPagesFetcher = ([url]) => fetchAllMembers(url);
+
+// ----------------------------------------------------------------------
+// Workflow de statut (opérations API dédiées, contrôlées par QuestionVoter)
+
+/** Brouillon -> Pré-test */
+export async function pretestQuestion(questionId) {
+  const res = await axiosInstance.post(`/api/questions/${questionId}/pretest`, {});
+  return res.data;
+}
+
+/** Retrait d'une question (motif facultatif) */
+export async function retireQuestion(questionId, reason) {
+  const res = await axiosInstance.post(`/api/questions/${questionId}/retire`, {
+    reason: reason || null,
+  });
+  return res.data;
+}
 
 // ----------------------------------------------------------------------
 
@@ -29,24 +46,24 @@ export function useGetQuestions(params = {}) {
   const query = searchParams.toString();
   const url = `${endpoints.question.list}${query ? `?${query}` : ''}`;
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(
+    params.enabled === false ? null : [url, 'all'],
+    allPagesFetcher,
+    swrOptions
+  );
 
-  const questions = extractMembers(data);
-  const totalItems = extractTotalItems(data);
-
-  const memoizedValue = useMemo(
-    () => ({
+  const memoizedValue = useMemo(() => {
+    const questions = data || [];
+    return {
       questions,
-      questionsTotal: totalItems,
+      questionsTotal: questions.length,
       questionsLoading: isLoading,
       questionsError: error,
       questionsValidating: isValidating,
       questionsEmpty: !isLoading && !isValidating && !questions.length,
       questionsMutate: mutate,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, error, isLoading, isValidating, mutate]
-  );
+    };
+  }, [data, error, isLoading, isValidating, mutate]);
 
   return memoizedValue;
 }
@@ -81,11 +98,15 @@ export function useGetQuestion(questionId) {
 export function useGetInstituteQuestions(instituteId) {
   // First fetch the institute's assessments
   const assessmentsUrl = instituteId ? `/api/institutes/${instituteId}/assessments` : '';
-  const { data: assessmentsData } = useSWR(assessmentsUrl, fetcher, swrOptions);
+  const { data: assessmentsData, error: assessmentsError } = useSWR(
+    assessmentsUrl,
+    fetcher,
+    swrOptions
+  );
 
-  const assessments = extractMembers(assessmentsData);
+  const assessments = useMemo(() => extractMembers(assessmentsData), [assessmentsData]);
 
-  // Build URL with assessment[] filters — pagination off (itemsPerPage=0 or large number)
+  // Filtre assessment[] ; toutes les pages sont chargées (l'API plafonne à 100 par page)
   const questionsUrl = useMemo(() => {
     if (!assessments.length) return '';
     const params = new URLSearchParams();
@@ -93,17 +114,16 @@ export function useGetInstituteQuestions(instituteId) {
       const iri = a['@id'] || `/api/assessments/${a.id}`;
       params.append('assessment[]', iri);
     });
-    params.set('itemsPerPage', '200');
     return `${endpoints.question.list}?${params.toString()}`;
   }, [assessments]);
 
   const { data, isLoading, error, isValidating, mutate } = useSWR(
-    questionsUrl || null,
-    fetcher,
+    questionsUrl ? [questionsUrl, 'all'] : null,
+    allPagesFetcher,
     swrOptions
   );
 
-  const rawQuestions = extractMembers(data);
+  const rawQuestions = useMemo(() => data || [], [data]);
 
   // Enrich questions: resolve assessment/level IRIs to objects using assessments data
   const questions = useMemo(() => {
@@ -136,14 +156,25 @@ export function useGetInstituteQuestions(instituteId) {
   const memoizedValue = useMemo(
     () => ({
       questions,
-      questionsLoading: isLoading || (!assessmentsData && !!instituteId),
-      questionsError: error,
+      questionsLoading: isLoading || (!assessmentsData && !assessmentsError && !!instituteId),
+      questionsError: error || assessmentsError,
+      assessments,
       questionsValidating: isValidating,
       questionsEmpty: !isLoading && !isValidating && !questions.length,
       questionsMutate: mutate,
     }),
 
-    [questions, assessmentsData, instituteId, error, isLoading, isValidating, mutate]
+    [
+      questions,
+      assessments,
+      assessmentsData,
+      assessmentsError,
+      instituteId,
+      error,
+      isLoading,
+      isValidating,
+      mutate,
+    ]
   );
 
   return memoizedValue;

@@ -31,7 +31,7 @@ import {
 // ----------------------------------------------------------------------
 
 const TABLE_HEAD = [
-  { id: 'label', label: 'Label' },
+  { id: 'label', label: 'Libellé' },
   { id: 'level', label: 'Niveau', width: 160 },
   { id: 'isWritten', label: 'Écrit', width: 80 },
   { id: 'isOption', label: 'Option', width: 80 },
@@ -85,7 +85,7 @@ export function AssessmentExamList({ assessmentId, canEdit }) {
             size="small"
             startIcon={<Iconify icon="mingcute:add-line" />}
           >
-            Nouvel exam
+            Nouvelle épreuve
           </Button>
         </Stack>
       )}

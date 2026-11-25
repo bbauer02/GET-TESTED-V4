@@ -64,5 +64,16 @@
   "invoice_status_DRAFT": "Brouillon",
   "invoice_status_ISSUED": "À payer",
   "invoice_status_PAID": "Payée",
-  "invoice_status_CANCELLED": "Annulée"
+  "invoice_status_CANCELLED": "Annulée",
+  "results_found_one": "résultat trouvé",
+  "results_found_other": "résultats trouvés",
+  "clear_filters": "Effacer",
+  "search_enter_keywords": "Saisissez des mots-clés",
+  "search_not_found_title": "Aucun résultat",
+  "search_not_found_description": "Aucun résultat pour",
+  "search_not_found_hint": "Vérifiez l'orthographe ou essayez des mots complets.",
+  "error_page_title": "Une erreur est survenue",
+  "error_page_description": "La page n'a pas pu s'afficher. Réessayez ; si le problème persiste, revenez plus tard.",
+  "error_page_retry": "Réessayer",
+  "error_page_home": "Retour à l'accueil"
 }

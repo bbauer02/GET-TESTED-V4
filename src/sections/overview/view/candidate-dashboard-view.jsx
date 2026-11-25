@@ -33,11 +33,10 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 
 import { useAuthContext } from 'src/auth/hooks';
-
-// ----------------------------------------------------------------------
 
 // ----------------------------------------------------------------------
 
@@ -46,11 +45,18 @@ export function CandidateDashboardView() {
   const { user } = useAuthContext();
   const { t } = useTranslate('dashboard');
   const { t: tc } = useTranslate('common');
-  const { enrollments, enrollmentsLoading } = useGetMyEnrollments();
+  const { enrollments, enrollmentsLoading, enrollmentsError, enrollmentsMutate } =
+    useGetMyEnrollments();
+
+  // Les inscriptions annulées ne sont ni comptées ni listées
+  const activeEnrollments = useMemo(
+    () => (enrollments || []).filter((e) => e.status !== 'CANCELLED'),
+    [enrollments]
+  );
 
   const stats = useMemo(() => {
     const now = dayjs();
-    const all = enrollments || [];
+    const all = activeEnrollments;
     const upcoming = all.filter((e) => e.session?.start && dayjs(e.session.start).isAfter(now));
     const past = all.filter((e) => e.session?.start && dayjs(e.session.start).isBefore(now));
     const withResults = all.filter((e) =>
@@ -63,22 +69,22 @@ export function CandidateDashboardView() {
       past: past.length,
       withResults: withResults.length,
     };
-  }, [enrollments]);
+  }, [activeEnrollments]);
 
   const upcomingEnrollments = useMemo(() => {
     const now = dayjs();
-    return (enrollments || [])
+    return activeEnrollments
       .filter((e) => e.session?.start && dayjs(e.session.start).isAfter(now))
       .sort((a, b) => dayjs(a.session.start).valueOf() - dayjs(b.session.start).valueOf())
       .slice(0, 5);
-  }, [enrollments]);
+  }, [activeEnrollments]);
 
   const recentResults = useMemo(
     () =>
-      (enrollments || [])
+      activeEnrollments
         .filter((e) => (e.enrollmentExams || []).some((ee) => ee.finalScore != null))
         .slice(0, 5),
-    [enrollments]
+    [activeEnrollments]
   );
 
   if (enrollmentsLoading) {
@@ -88,6 +94,16 @@ export function CandidateDashboardView() {
       </DashboardContent>
     );
   }
+
+  if (enrollmentsError) {
+    return (
+      <DashboardContent maxWidth="xl">
+        <LoadErrorContent error={enrollmentsError} onRetry={enrollmentsMutate} />
+      </DashboardContent>
+    );
+  }
+
+  const firstname = user?.firstname || user?.firstName;
 
   const renderWelcome = () => (
     <Card
@@ -100,15 +116,15 @@ export function CandidateDashboardView() {
       }}
     >
       <Avatar
-        alt={user?.displayName || user?.firstName}
+        alt={user?.displayName || firstname}
         src={user?.avatar}
         sx={{ width: 64, height: 64 }}
       >
-        {(user?.firstName || user?.displayName || '?').charAt(0).toUpperCase()}
+        {(firstname || user?.displayName || '?').charAt(0).toUpperCase()}
       </Avatar>
       <Box>
         <Typography variant="h4">
-          {t('greeting', { name: user?.firstName || user?.displayName || t('candidate') })}
+          {t('greeting', { name: firstname || user?.displayName || t('candidate') })}
         </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
           {t('candidate_subtitle')}
@@ -308,8 +324,8 @@ export function CandidateDashboardView() {
                           {enrollmentExams
                             .filter((ee) => ee.finalScore != null)
                             .map((ee) => {
-                              const exam = ee.scheduledExam?.exam;
-                              const total = exam?.nbrQuestions;
+                              // Note sur le total des points du sujet (pas sur le nombre de questions)
+                              const total = ee.maxScore;
                               const display = total ? `${ee.finalScore}/${total}` : `${ee.finalScore}`;
                               return (
                                 <Label

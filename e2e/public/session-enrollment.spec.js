@@ -10,6 +10,7 @@ import {
   referenceRoutes,
   makePublicSession,
 } from '../support/factories-public';
+import { inDays } from '../support/dates';
 
 const SESSION_ID = 'pub-open';
 const PAGE_URL = `/sessions/${SESSION_ID}`;
@@ -121,7 +122,13 @@ test.describe('Inscription à une session (tunnel public)', () => {
     const header = page.locator('.MuiCard-root').first();
     await expect(header).toContainText('A');
     await expect(header.getByRole('heading', { name: 'DELF Tout public' })).toBeVisible();
-    await expect(header).toContainText('Alliance Française de Lyon · 5 décembre 2026');
+    const startLabel = new Intl.DateTimeFormat('fr-FR', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'Europe/Paris',
+    }).format(inDays(20, 9));
+    await expect(header).toContainText(`Alliance Française de Lyon · ${startLabel}`);
   });
 
   test('pc-session-enrollment-02 · Session inexistante', async ({ page }) => {
@@ -265,7 +272,7 @@ test.describe('Inscription à une session (tunnel public)', () => {
     await goToRecap(page, { withOption: false });
 
     await expect(
-      page.getByText(`${GUEST.civilityCode} ${GUEST.firstname} ${GUEST.lastname}`)
+      page.getByText(`${GUEST.civility} ${GUEST.firstname} ${GUEST.lastname}`)
     ).toBeVisible();
     await expect(page.getByText(GUEST.email)).toBeVisible();
   });
@@ -378,7 +385,7 @@ test.describe('Inscription à une session (tunnel public)', () => {
 
     await expect(page.getByText('Candidat', { exact: true })).toBeVisible();
     await expect(
-      page.getByText(`${GUEST.civilityCode} ${GUEST.firstname} ${GUEST.lastname}`)
+      page.getByText(`${GUEST.civility} ${GUEST.firstname} ${GUEST.lastname}`)
     ).toBeVisible();
     await expect(page.getByText(GUEST.email)).toBeVisible();
     await expect(page.getByText(GUEST.phone)).toBeVisible();

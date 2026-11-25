@@ -10,7 +10,6 @@ import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import ButtonBase from '@mui/material/ButtonBase';
 
-import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
 import { useTranslate } from 'src/locales';
@@ -21,6 +20,8 @@ import { Scrollbar } from 'src/components/scrollbar';
 import { CustomPopover } from 'src/components/custom-popover';
 
 import { useAuthContext } from 'src/auth/hooks';
+
+import { getInstituteHomePath } from '../nav-config-account';
 
 // ----------------------------------------------------------------------
 
@@ -45,8 +46,8 @@ export function useInstituteRoleConfig() {
 
 /**
  * Sélecteur d'institut courant, pour les utilisateurs membres de plusieurs instituts.
- * Après changement : caches SWR invalidés et retour à l'accueil de l'espace institut
- * (pour ne pas rester sur une ressource de l'autre institut).
+ * Après changement : caches SWR invalidés et retour à l'accueil de l'espace institut selon le
+ * rôle dans le nouvel institut (pour ne pas rester sur une ressource de l'autre institut).
  */
 export function InstituteSwitcher({ sx, ...other }) {
   const { t } = useTranslate('navbar');
@@ -74,7 +75,7 @@ export function InstituteSwitcher({ sx, ...other }) {
       // Toutes les données en cache appartiennent potentiellement à l'ancien institut
       mutate(() => true, undefined, { revalidate: true });
 
-      router.push(paths.dashboard.espaceInstitut.root);
+      router.push(getInstituteHomePath(institute.membershipRole));
     },
     [current?.id, onClose, router, switchInstitute]
   );

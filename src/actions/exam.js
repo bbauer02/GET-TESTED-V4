@@ -1,7 +1,9 @@
 import useSWR from 'swr';
 import { useMemo } from 'react';
 
-import { fetcher, endpoints, normalizeExam, extractMembers } from 'src/lib/axios';
+import { fetcher, endpoints, normalizeExam } from 'src/lib/axios';
+
+import { fetchAllMembers } from './skill';
 
 // ----------------------------------------------------------------------
 
@@ -11,26 +13,36 @@ const swrOptions = {
   revalidateOnReconnect: false,
 };
 
+// Listes complètes (toutes les pages de l'API) : clé SWR [url, 'all']
+const allPagesFetcher = ([url]) => fetchAllMembers(url);
+
+export const ALL_EXAMS_KEY = [endpoints.exam.list, 'all'];
+export const ALL_LEVELS_KEY = [endpoints.level.list, 'all'];
+
+export function assessmentExamsKey(assessmentId) {
+  return assessmentId ? [`/api/assessments/${assessmentId}/exams`, 'all'] : null;
+}
+
 // ----------------------------------------------------------------------
 
 export function useGetExams() {
-  const url = endpoints.exam.list;
+  const { data, isLoading, error, isValidating, mutate } = useSWR(
+    ALL_EXAMS_KEY,
+    allPagesFetcher,
+    swrOptions
+  );
 
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
-
-  const exams = extractMembers(data).map(normalizeExam);
-
-  const memoizedValue = useMemo(
-    () => ({
+  const memoizedValue = useMemo(() => {
+    const exams = (data || []).map(normalizeExam);
+    return {
       exams,
       examsLoading: isLoading,
       examsError: error,
       examsValidating: isValidating,
       examsEmpty: !isLoading && !isValidating && !exams.length,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, error, isLoading, isValidating]
-  );
+      examsMutate: mutate,
+    };
+  }, [data, error, isLoading, isValidating, mutate]);
 
   return memoizedValue;
 }
@@ -38,20 +50,19 @@ export function useGetExams() {
 // ----------------------------------------------------------------------
 
 export function useGetLevels() {
-  const url = endpoints.level.list;
-
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
-
-  const levels = extractMembers(data);
+  const { data, isLoading, error, isValidating } = useSWR(
+    ALL_LEVELS_KEY,
+    allPagesFetcher,
+    swrOptions
+  );
 
   const memoizedValue = useMemo(
     () => ({
-      levels,
+      levels: data || [],
       levelsLoading: isLoading,
       levelsError: error,
       levelsValidating: isValidating,
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, error, isLoading, isValidating]
   );
 
@@ -61,23 +72,23 @@ export function useGetLevels() {
 // ----------------------------------------------------------------------
 
 export function useGetAssessmentExams(assessmentId) {
-  const url = assessmentId ? `/api/assessments/${assessmentId}/exams` : '';
+  const { data, isLoading, error, isValidating, mutate } = useSWR(
+    assessmentExamsKey(assessmentId),
+    allPagesFetcher,
+    swrOptions
+  );
 
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
-
-  const exams = extractMembers(data).map(normalizeExam);
-
-  const memoizedValue = useMemo(
-    () => ({
+  const memoizedValue = useMemo(() => {
+    const exams = (data || []).map(normalizeExam);
+    return {
       exams,
       examsLoading: isLoading,
       examsError: error,
       examsValidating: isValidating,
       examsEmpty: !isLoading && !isValidating && !exams.length,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, error, isLoading, isValidating]
-  );
+      examsMutate: mutate,
+    };
+  }, [data, error, isLoading, isValidating, mutate]);
 
   return memoizedValue;
 }
@@ -87,7 +98,7 @@ export function useGetAssessmentExams(assessmentId) {
 export function useGetExam(examId) {
   const url = examId ? `${endpoints.exam.details}/${examId}` : '';
 
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
 
   const memoizedValue = useMemo(
     () => ({
@@ -95,8 +106,9 @@ export function useGetExam(examId) {
       examLoading: isLoading,
       examError: error,
       examValidating: isValidating,
+      examMutate: mutate,
     }),
-    [data, error, isLoading, isValidating]
+    [data, error, isLoading, isValidating, mutate]
   );
 
   return memoizedValue;

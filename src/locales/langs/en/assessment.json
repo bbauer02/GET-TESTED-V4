@@ -58,5 +58,8 @@
   "skills_col_subcompetence": "Sub-skills",
   "skills_col_subsubcompetence": "Sub-sub-skills",
   "skills_select_competence": "Select a skill",
-  "skills_select_subcompetence": "Select a sub-skill"
+  "skills_select_subcompetence": "Select a sub-skill",
+  "skills_delete_confirm_title": "Delete skill",
+  "skills_delete_confirm_content": "Permanently delete the skill \"{{label}}\"? This cannot be undone. Deletion is refused if the skill is used by an exam or a question.",
+  "skills_delete_confirm_has_children": "The skill \"{{label}}\" has sub-skills: delete them first."
 }

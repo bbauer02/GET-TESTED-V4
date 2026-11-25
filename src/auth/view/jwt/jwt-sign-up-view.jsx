@@ -10,6 +10,7 @@ import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import MenuItem from '@mui/material/MenuItem';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 
@@ -30,6 +31,12 @@ import { SignUpTerms } from '../../components/sign-up-terms';
 
 // ----------------------------------------------------------------------
 
+// Valeurs de CivilityEnum côté API
+const CIVILITY_VALUES = ['M', 'MME', 'MLLE', 'AUTRE'];
+
+// Champs du formulaire, identiques aux propriétés de l'API (violations mappées sur les champs)
+const FORM_FIELDS = ['civility', 'firstname', 'lastname', 'email', 'password'];
+
 export function JwtSignUpView() {
   const router = useRouter();
 
@@ -40,8 +47,9 @@ export function JwtSignUpView() {
   const { checkUserSession } = useAuthContext();
 
   const SignUpSchema = z.object({
-    firstName: z.string().min(1, { message: t('sign_up_first_name_required') }),
-    lastName: z.string().min(1, { message: t('sign_up_last_name_required') }),
+    civility: z.string().min(1, { message: t('sign_up_civility_required') }),
+    firstname: z.string().trim().min(1, { message: t('sign_up_first_name_required') }),
+    lastname: z.string().trim().min(1, { message: t('sign_up_last_name_required') }),
     email: schemaUtils.email(),
     password: z
       .string()
@@ -52,8 +60,9 @@ export function JwtSignUpView() {
   const [errorMessage, setErrorMessage] = useState(null);
 
   const defaultValues = {
-    firstName: '',
-    lastName: '',
+    civility: '',
+    firstname: '',
+    lastname: '',
     email: '',
     password: '',
   };
@@ -64,25 +73,41 @@ export function JwtSignUpView() {
   });
 
   const {
+    setError,
     handleSubmit,
     formState: { isSubmitting },
   } = methods;
 
   const onSubmit = handleSubmit(async (data) => {
+    setErrorMessage(null);
     try {
       await signUp({
+        civility: data.civility,
+        firstname: data.firstname.trim(),
+        lastname: data.lastname.trim(),
         email: data.email,
         password: data.password,
-        firstName: data.firstName,
-        lastName: data.lastName,
       });
       await checkUserSession?.();
 
+      // Compte créé et connecté : la garde « invité » redirige vers l'espace de l'utilisateur
       router.refresh();
     } catch (error) {
+      // Erreurs de validation de l'API (ex. email déjà utilisé) : affichées sous les champs
+      const fieldViolations = (error?.violations || []).filter((violation) =>
+        FORM_FIELDS.includes(violation.propertyPath)
+      );
+
+      if (fieldViolations.length) {
+        fieldViolations.forEach((violation) =>
+          setError(violation.propertyPath, { type: 'server', message: violation.message })
+        );
+        setErrorMessage(t('sign_up_fix_errors'));
+        return;
+      }
+
       console.error(error);
-      const feedbackMessage = getErrorMessage(error);
-      setErrorMessage(feedbackMessage);
+      setErrorMessage(getErrorMessage(error, t('sign_up_error')));
     }
   });
 
@@ -91,13 +116,25 @@ export function JwtSignUpView() {
       <Box
         sx={{ display: 'flex', gap: { xs: 3, sm: 2 }, flexDirection: { xs: 'column', sm: 'row' } }}
       >
+        <Field.Select
+          name="civility"
+          label={t('sign_up_civility')}
+          slotProps={{ inputLabel: { shrink: true } }}
+          sx={{ flexShrink: 0, width: { sm: 140 } }}
+        >
+          {CIVILITY_VALUES.map((value) => (
+            <MenuItem key={value} value={value}>
+              {t(`sign_up_civility_${value.toLowerCase()}`)}
+            </MenuItem>
+          ))}
+        </Field.Select>
         <Field.Text
-          name="firstName"
+          name="firstname"
           label={t('sign_up_first_name')}
           slotProps={{ inputLabel: { shrink: true } }}
         />
         <Field.Text
-          name="lastName"
+          name="lastname"
           label={t('sign_up_last_name')}
           slotProps={{ inputLabel: { shrink: true } }}
         />

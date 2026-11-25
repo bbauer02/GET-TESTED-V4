@@ -3,9 +3,12 @@
 import { useMemo, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
+
+import { useTranslate } from 'src/locales';
+
+import { ExamQuestionIntro } from './exam-question-intro';
 
 // ----------------------------------------------------------------------
 
@@ -28,117 +31,106 @@ const HighlightZone = styled('span', {
 // ----------------------------------------------------------------------
 
 export function ExamQuestionHighlight({ question, answer, onAnswer }) {
-  const zones = useMemo(() => question.zones || [], [question.zones]);
+  const { t } = useTranslate('exam_session');
+
+  const text = question.text || '';
   const selectedIds = useMemo(() => answer?.zoneIds || [], [answer]);
 
-  const handleToggleZone = useCallback((zoneId) => {
-    const id = String(zoneId);
-    const newIds = selectedIds.includes(id)
-      ? selectedIds.filter((z) => z !== id)
-      : [...selectedIds, id];
-    onAnswer({ zoneIds: newIds });
-  }, [selectedIds, onAnswer]);
+  // Zones de l'API : { id, startIndex, endIndex } (indices dans l'énoncé, fin exclue).
+  // Les zones vides, hors du texte ou qui en chevauchent une autre sont proposées à part.
+  const { inlineZones, otherZones } = useMemo(() => {
+    const zones = (question.zones || []).map((zone, index) => ({
+      ...zone,
+      number: index + 1,
+      start: Math.max(0, Number(zone.startIndex ?? zone.start ?? 0)),
+      end: Math.min(text.length, Number(zone.endIndex ?? zone.end ?? 0)),
+    }));
 
-  const renderInstruction = question.instruction && (
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontStyle: 'italic' }}>
-      {question.instruction}
-    </Typography>
-  );
+    const sorted = [...zones].sort((a, b) => a.start - b.start || a.end - b.end);
+    const inline = [];
+    const others = [];
+    let lastEnd = 0;
 
-  const renderMedia = question.medias?.length > 0 && (
-    <Stack direction="row" spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }}>
-      {question.medias.map((media, index) => (
-        <Box
-          key={media.id || index}
-          component="img"
-          src={media.url}
-          alt={media.alt || `Media ${index + 1}`}
-          sx={{ maxWidth: 400, maxHeight: 300, borderRadius: 1, objectFit: 'contain' }}
-        />
-      ))}
-    </Stack>
-  );
-
-  // Build text with clickable zones
-  const renderTextWithZones = () => {
-    const text = question.text || '';
-
-    // If zones have positions, we replace segments of the text
-    if (zones.length > 0 && zones[0]?.start !== undefined) {
-      const sorted = [...zones].sort((a, b) => a.start - b.start);
-      const elements = [];
-      let lastEnd = 0;
-
-      sorted.forEach((zone) => {
-        if (zone.start > lastEnd) {
-          elements.push(
-            <span key={`text-${lastEnd}`}>{text.slice(lastEnd, zone.start)}</span>
-          );
-        }
-        const isSelected = selectedIds.includes(String(zone.id));
-        elements.push(
-          <HighlightZone
-            key={`zone-${zone.id}`}
-            isSelected={isSelected}
-            onClick={() => handleToggleZone(zone.id)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleToggleZone(zone.id); }}
-          >
-            {text.slice(zone.start, zone.end) || zone.text || zone.label}
-          </HighlightZone>
-        );
-        lastEnd = zone.end || lastEnd;
-      });
-
-      if (lastEnd < text.length) {
-        elements.push(<span key={`text-${lastEnd}`}>{text.slice(lastEnd)}</span>);
+    sorted.forEach((zone) => {
+      if (zone.end > zone.start && zone.start >= lastEnd) {
+        inline.push(zone);
+        lastEnd = zone.end;
+      } else {
+        others.push(zone);
       }
+    });
 
-      return (
-        <Typography variant="body1" component="div" sx={{ lineHeight: 2.2 }}>
-          {elements}
-        </Typography>
-      );
+    return { inlineZones: inline, otherZones: others.sort((a, b) => a.number - b.number) };
+  }, [question.zones, text.length]);
+
+  const handleToggleZone = useCallback(
+    (zoneId) => {
+      const id = String(zoneId);
+      const newIds = selectedIds.includes(id) ? selectedIds.filter((z) => z !== id) : [...selectedIds, id];
+      onAnswer({ zoneIds: newIds });
+    },
+    [selectedIds, onAnswer]
+  );
+
+  const renderZone = (zone, content, style) => (
+    <HighlightZone
+      key={`zone-${zone.id}`}
+      isSelected={selectedIds.includes(String(zone.id))}
+      onClick={() => handleToggleZone(zone.id)}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selectedIds.includes(String(zone.id))}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          handleToggleZone(zone.id);
+        }
+      }}
+      style={style}
+    >
+      {content}
+    </HighlightZone>
+  );
+
+  const renderText = () => {
+    const elements = [];
+    let cursor = 0;
+
+    inlineZones.forEach((zone) => {
+      if (zone.start > cursor) {
+        elements.push(<span key={`text-${cursor}`}>{text.slice(cursor, zone.start)}</span>);
+      }
+      elements.push(renderZone(zone, text.slice(zone.start, zone.end)));
+      cursor = zone.end;
+    });
+
+    if (cursor < text.length) {
+      elements.push(<span key={`text-${cursor}`}>{text.slice(cursor)}</span>);
     }
 
-    // Fallback: zones are standalone items
     return (
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-        {zones.map((zone) => {
-          const isSelected = selectedIds.includes(String(zone.id));
-          return (
-            <HighlightZone
-              key={zone.id}
-              isSelected={isSelected}
-              onClick={() => handleToggleZone(zone.id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleToggleZone(zone.id); }}
-              style={{ padding: '8px 16px', fontSize: '1rem' }}
-            >
-              {zone.text || zone.label}
-            </HighlightZone>
-          );
-        })}
-      </Box>
+      <Typography variant="body1" component="div" sx={{ lineHeight: 2.2, whiteSpace: 'pre-wrap', mb: 2 }}>
+        {elements}
+      </Typography>
     );
   };
 
   return (
     <Box sx={{ flex: 1 }}>
-      <Typography variant="h6" sx={{ mb: 1 }}>
-        {question.text && zones[0]?.start !== undefined ? '' : question.text}
-      </Typography>
+      {/* L'énoncé est le texte à surligner : il n'est affiché qu'une fois, avec ses passages cliquables */}
+      <ExamQuestionIntro question={question} hint={t('highlight_hint')} showText={false} />
 
-      {renderInstruction}
-      {renderMedia}
+      {renderText()}
 
-      <Typography variant="caption" color="text.secondary" sx={{ mb: 2, display: 'block' }}>
-        Cliquez sur les zones à sélectionner
-      </Typography>
-
-      {renderTextWithZones()}
+      {otherZones.length > 0 && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {otherZones.map((zone) =>
+            renderZone(zone, t('highlight_zone_label', { index: zone.number }), {
+              padding: '8px 16px',
+            })
+          )}
+        </Box>
+      )}
     </Box>
   );
 }

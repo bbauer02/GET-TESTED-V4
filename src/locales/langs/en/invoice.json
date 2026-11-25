@@ -90,5 +90,9 @@
   "payment_status_PENDING": "Pending",
   "payment_status_COMPLETED": "Received",
   "payment_status_FAILED": "Failed",
-  "payment_status_REFUNDED": "Refunded"
+  "payment_status_REFUNDED": "Refunded",
+  "payment_amount_too_high": "The amount exceeds the remaining balance ({{remaining}}).",
+  "not_found_title": "Invoice not found",
+  "not_found_description": "This invoice does not exist or you do not have access to it.",
+  "back_to_list": "Back to list"
 }

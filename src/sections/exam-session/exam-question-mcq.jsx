@@ -3,19 +3,24 @@
 import { useMemo, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
 import Radio from '@mui/material/Radio';
 import Checkbox from '@mui/material/Checkbox';
 import FormGroup from '@mui/material/FormGroup';
-import Typography from '@mui/material/Typography';
 import RadioGroup from '@mui/material/RadioGroup';
 import FormControlLabel from '@mui/material/FormControlLabel';
+
+import { useTranslate } from 'src/locales';
+
+import { ExamQuestionIntro } from './exam-question-intro';
 
 // ----------------------------------------------------------------------
 
 export function ExamQuestionMcq({ question, answer, onAnswer }) {
+  const { t } = useTranslate('exam_session');
+
   const choices = useMemo(() => question.choices || [], [question.choices]);
-  const isMultiple = question.isMultiple ?? question.multiple ?? false;
+  // L'API envoie « isMultipleAnswer »
+  const isMultiple = !!(question.isMultipleAnswer ?? question.isMultiple ?? false);
   const selectedIds = useMemo(() => answer?.choiceIds || [], [answer]);
 
   const handleSingleChange = useCallback((event) => {
@@ -28,26 +33,6 @@ export function ExamQuestionMcq({ question, answer, onAnswer }) {
       : [...selectedIds, choiceId];
     onAnswer({ choiceIds: newIds });
   }, [selectedIds, onAnswer]);
-
-  const renderInstruction = question.instruction && (
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontStyle: 'italic' }}>
-      {question.instruction}
-    </Typography>
-  );
-
-  const renderMedia = question.medias?.length > 0 && (
-    <Stack direction="row" spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }}>
-      {question.medias.map((media, index) => (
-        <Box
-          key={media.id || index}
-          component="img"
-          src={media.url}
-          alt={media.alt || `Media ${index + 1}`}
-          sx={{ maxWidth: 400, maxHeight: 300, borderRadius: 1, objectFit: 'contain' }}
-        />
-      ))}
-    </Stack>
-  );
 
   const renderChoices = () => {
     if (isMultiple) {
@@ -68,7 +53,7 @@ export function ExamQuestionMcq({ question, answer, onAnswer }) {
                 mx: 0,
                 mb: 1,
                 borderRadius: 1,
-                border: (t) => `1px solid ${t.vars.palette.divider}`,
+                border: (theme) => `1px solid ${theme.vars.palette.divider}`,
                 bgcolor: selectedIds.includes(String(choice.id)) ? 'primary.lighter' : 'transparent',
                 '&:hover': { bgcolor: 'action.hover' },
               }}
@@ -91,7 +76,7 @@ export function ExamQuestionMcq({ question, answer, onAnswer }) {
               mx: 0,
               mb: 1,
               borderRadius: 1,
-              border: (t) => `1px solid ${t.vars.palette.divider}`,
+              border: (theme) => `1px solid ${theme.vars.palette.divider}`,
               bgcolor: selectedIds[0] === String(choice.id) ? 'primary.lighter' : 'transparent',
               '&:hover': { bgcolor: 'action.hover' },
             }}
@@ -103,16 +88,10 @@ export function ExamQuestionMcq({ question, answer, onAnswer }) {
 
   return (
     <Box sx={{ flex: 1 }}>
-      <Typography variant="h6" sx={{ mb: 1 }}>
-        {question.text}
-      </Typography>
-
-      {renderInstruction}
-      {renderMedia}
-
-      <Typography variant="caption" color="text.secondary" sx={{ mb: 2, display: 'block' }}>
-        {isMultiple ? 'Sélectionnez une ou plusieurs réponses' : 'Sélectionnez une réponse'}
-      </Typography>
+      <ExamQuestionIntro
+        question={question}
+        hint={isMultiple ? t('mcq_multiple_hint') : t('mcq_single_hint')}
+      />
 
       {renderChoices()}
     </Box>

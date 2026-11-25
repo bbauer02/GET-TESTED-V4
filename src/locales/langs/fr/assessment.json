@@ -58,5 +58,8 @@
   "skills_col_subcompetence": "Sous-compétences",
   "skills_col_subsubcompetence": "Sous-sous-compétences",
   "skills_select_competence": "Sélectionnez une compétence",
-  "skills_select_subcompetence": "Sélectionnez une sous-compétence"
+  "skills_select_subcompetence": "Sélectionnez une sous-compétence",
+  "skills_delete_confirm_title": "Supprimer la compétence",
+  "skills_delete_confirm_content": "Supprimer définitivement la compétence « {{label}} » ? Cette action est irréversible. La suppression est refusée si la compétence est utilisée par une épreuve ou une question.",
+  "skills_delete_confirm_has_children": "La compétence « {{label}} » a des sous-compétences : supprimez-les d’abord."
 }

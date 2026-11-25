@@ -23,5 +23,8 @@
   "create_success": "Document type created successfully!",
   "edit_success": "Document type updated successfully!",
   "create_error": "Error creating document type",
-  "edit_error": "Error updating document type"
+  "edit_error": "Error updating document type",
+  "not_found_title": "Document type not found",
+  "not_found_description": "This document type does not exist or has been deleted.",
+  "back_to_list": "Back to list"
 }

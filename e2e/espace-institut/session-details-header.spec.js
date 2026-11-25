@@ -5,12 +5,21 @@ import { test, expect } from '@playwright/test';
 
 import { json } from '../support/api-mock';
 import {
+  iso,
+  inDays,
+  shortDate,
+  escapeRegExp,
+  typedDateTime,
+  shortDateTime,
+} from '../support/dates';
+import {
   apiError,
   SESSION_ID,
   DETAIL_URL,
   RESULTS_URL,
   makeEnrollment,
   makeDetailSession,
+  SESSION_DATES,
   makeScheduledExam,
   mockSessionBackend,
 } from '../support/factories-session-details';
@@ -335,23 +344,23 @@ test.describe('Détail de session — cycle de vie', () => {
 
     const field = dialog(page).getByRole('group', { name: "Nouvelle date limite d'inscription" });
 
-    // Après le début de la session (14/11/2026 09:00) : refusé
+    // Après le début de la session (J+20 09:00) : refusé
+    const afterStart = inDays(26, 10, 0);
+    const beforeStart = inDays(16, 18, 0);
     await field.click();
-    await page.keyboard.type('201120261000');
+    await page.keyboard.type(typedDateTime(afterStart));
     await expect(confirm).toBeDisabled();
 
     // Dans le futur et avant le début : accepté
     await field.locator('[role="spinbutton"]').first().click();
-    await page.keyboard.type('101120261800');
+    await page.keyboard.type(typedDateTime(beforeStart));
     await expect(confirm).toBeEnabled();
     await confirm.click();
 
     await expect(toast(page, 'Statut mis à jour')).toBeVisible();
     const body = backend.find('PATCH', /\/transition$/).body;
     expect(body.transition).toBe('reopen_from_locked');
-    expect(new Date(body.limitDateSubscribe).toISOString()).toBe(
-      new Date('2026-11-10T18:00:00+01:00').toISOString()
-    );
+    expect(new Date(body.limitDateSubscribe).toISOString()).toBe(iso(beforeStart));
   });
 
   test('ig-session-details-15 · Verrouillée → Validée', async ({ page }) => {
@@ -519,9 +528,11 @@ test.describe('Détail de session — onglets et informations', () => {
 
     await expect(info).toContainText('TestTCF Canada');
     await expect(info).toContainText('NiveauB2');
-    await expect(info).toContainText(/Date début14 nov\.? 2026 09:00/i);
-    await expect(info).toContainText(/Date fin15 nov\.? 2026 17:30/i);
-    await expect(info).toContainText(/Limite inscription01 nov\.? 2026/i);
+    await expect(info).toContainText(`Date début${shortDateTime(SESSION_DATES.start)}`);
+    await expect(info).toContainText(`Date fin${shortDateTime(SESSION_DATES.end)}`);
+    await expect(info).toContainText(
+      new RegExp(`Limite inscription${escapeRegExp(shortDate(SESSION_DATES.limitDateSubscribe))}`)
+    );
     await expect(info).toContainText('Places2 / 20');
   });
 

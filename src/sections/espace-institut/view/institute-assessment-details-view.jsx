@@ -17,20 +17,24 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import Autocomplete from '@mui/material/Autocomplete';
 
 import { paths } from 'src/routes/paths';
+import { RouterLink } from 'src/routes/components';
 import { useParams, useSearchParams } from 'src/routes/hooks';
 
 import axios from 'src/lib/axios';
 import { useTranslate } from 'src/locales';
+import { fetchAllMembers } from 'src/actions/skill';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetAssessment } from 'src/actions/assessment';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useCurrentInstitute } from 'src/auth/hooks';
+import { getErrorMessage } from 'src/auth/utils/error-message';
 
 import { AssessmentExamList } from '../assessment-exam-list';
 import { AssessmentQuestionBank } from '../assessment-question-bank';
@@ -114,7 +118,7 @@ export function InstituteAssessmentDetailsView() {
     { value: 'examens', label: t('tab_exams'), icon: 'solar:document-bold' },
     { value: 'questions', label: t('tab_questions'), icon: 'solar:question-circle-bold' },
   ];
-  const { assessment, assessmentLoading } = useGetAssessment(id);
+  const { assessment, assessmentLoading, assessmentError } = useGetAssessment(id);
 
   const searchParams = useSearchParams();
   const tabFromUrl = searchParams.get('tab');
@@ -197,16 +201,19 @@ export function InstituteAssessmentDetailsView() {
 
     setSkillsLoading(true);
 
-    axios
-      .get(`${assessmentIri}/skills`)
-      .then(async (res) => {
-        const data = res.data;
-        const items = data?.member ?? data?.['hydra:member'] ?? (Array.isArray(data) ? data : []);
+    // Toutes les pages (l'API pagine par 30) : compteur et arbre complets
+    fetchAllMembers(`${assessmentIri}/skills`)
+      .then(async (items) => {
+        const byIri = {};
+        items.forEach((s) => {
+          byIri[getSkillIri(s)] = s;
+        });
 
-        // Resolve parent IRIs if needed
+        // Resolve parent IRIs if needed (dans la liste d'abord)
         const resolved = await Promise.all(
           items.map(async (s) => {
             if (s.parent && typeof s.parent === 'string') {
+              if (byIri[s.parent]) return { ...s, parent: byIri[s.parent] };
               try {
                 const parentRes = await axios.get(s.parent);
                 return { ...s, parent: parentRes.data };
@@ -257,7 +264,7 @@ export function InstituteAssessmentDetailsView() {
       // Refresh skills
       fetchSkills();
     } catch (error) {
-      toast.error(error?.message || t('skill_creation_error'));
+      toast.error(getErrorMessage(error, t('skill_creation_error')));
     } finally {
       setCreatingSkill(false);
     }
@@ -267,8 +274,35 @@ export function InstituteAssessmentDetailsView() {
     return <LoadingScreen />;
   }
 
-  if (!assessment) {
-    return null;
+  if (assessmentError || !assessment) {
+    return (
+      <DashboardContent>
+        <CustomBreadcrumbs
+          heading="Test introuvable"
+          links={[
+            { name: 'Tableau de bord', href: paths.dashboard.root },
+            { name: t('assessments'), href: paths.dashboard.espaceInstitut.assessments },
+            { name: 'Test introuvable' },
+          ]}
+          sx={{ mb: { xs: 3, md: 5 } }}
+        />
+        <LoadErrorContent
+          error={assessmentError}
+          title="Test introuvable"
+          action={
+            <Button
+              component={RouterLink}
+              href={paths.dashboard.espaceInstitut.assessments}
+              variant="outlined"
+              color="inherit"
+              sx={{ mt: 2 }}
+            >
+              Retour aux tests
+            </Button>
+          }
+        />
+      </DashboardContent>
+    );
   }
 
   // ------ Render sections ------
@@ -471,7 +505,7 @@ export function InstituteAssessmentDetailsView() {
 
             <Stack spacing={2}>
               <TextField
-                label="Label *"
+                label="Libellé *"
                 value={newSkillLabel}
                 onChange={(e) => setNewSkillLabel(e.target.value)}
                 size="small"
@@ -552,7 +586,9 @@ export function InstituteAssessmentDetailsView() {
   const renderTabQuestions = () => (
     <AssessmentQuestionBank
       assessmentId={id}
-      assessmentLevels={resolvedLevels}
+      // Niveaux propres + niveaux hérités du test parent
+      assessmentLevels={[...resolvedLevels, ...parentLevels]}
+      canEdit={canEdit}
     />
   );
 

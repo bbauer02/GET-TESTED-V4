@@ -307,22 +307,20 @@ test.describe('Documents — impression par lot', () => {
 // ----------------------------------------------------------------------
 
 test.describe('Documents — enseignant', () => {
-  test('ig-session-documents-10 · Publication par l’enseignant refusée par l’API', async ({
+  test('ig-session-documents-10 · Enseignant : publication non proposée (réservée à l’administration et au personnel)', async ({
     page,
   }) => {
-    await openDocuments(page, {
-      role: 'institute_teacher',
-      overrides: [
-        [
-          /\/document-publications$/,
-          (r) => r.fulfill(apiError(403, 'Accès refusé à la publication des documents.')),
-          'POST',
-        ],
-      ],
-    });
+    await openDocuments(page, { role: 'institute_teacher' });
 
-    await docSwitch(page, 'Attestation de présence').click();
-    await expect(toast(page, 'Accès refusé à la publication des documents.')).toBeVisible();
+    // Statut de publication visible, mais pas d'interrupteur (l'API refuserait)
+    await expect(publishedCard(page)).toContainText("Confirmation d'inscription");
+    await expect(publishedCard(page)).toContainText('Disponible');
+    await expect(publishedCard(page).locator('input[type="checkbox"]')).toHaveCount(0);
+  });
+
+  test('ig-session-documents-10 · Personnel : publication proposée', async ({ page }) => {
+    await openDocuments(page, { role: 'institute_staff' });
+    await expect(docSwitch(page, "Confirmation d'inscription")).toBeChecked();
     await expect(docSwitch(page, 'Attestation de présence')).not.toBeChecked();
   });
 

@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 
 import { fetcher, endpoints, extractMembers } from 'src/lib/axios';
 
+import { fetchAllMembers } from './skill';
+
 // ----------------------------------------------------------------------
 
 const swrOptions = {
@@ -63,25 +65,27 @@ export function useGetMasterTemplates() {
 
 // ----------------------------------------------------------------------
 
+// Liste complète des types (toutes les pages de l'API) : clé SWR [url, 'all']
+const ALL_DOCUMENT_TYPES_KEY = [endpoints.documentType.list, 'all'];
+
 export function useGetDocumentTypes() {
-  const url = endpoints.documentType.list;
+  const { data, isLoading, error, isValidating, mutate } = useSWR(
+    ALL_DOCUMENT_TYPES_KEY,
+    ([url]) => fetchAllMembers(url),
+    swrOptions
+  );
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
-
-  const documentTypes = extractMembers(data);
-
-  const memoizedValue = useMemo(
-    () => ({
+  const memoizedValue = useMemo(() => {
+    const documentTypes = data || [];
+    return {
       documentTypes,
       documentTypesLoading: isLoading,
       documentTypesError: error,
       documentTypesValidating: isValidating,
       documentTypesEmpty: !isLoading && !isValidating && !documentTypes.length,
       documentTypesMutate: mutate,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, error, isLoading, isValidating]
-  );
+    };
+  }, [data, error, isLoading, isValidating, mutate]);
 
   return memoizedValue;
 }
@@ -91,7 +95,7 @@ export function useGetDocumentTypes() {
 export function useGetDocumentTemplate(templateId) {
   const url = templateId ? `${endpoints.documentTemplate.details}/${templateId}` : '';
 
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
 
   const memoizedValue = useMemo(
     () => ({
@@ -99,8 +103,9 @@ export function useGetDocumentTemplate(templateId) {
       templateLoading: isLoading,
       templateError: error,
       templateValidating: isValidating,
+      templateMutate: mutate,
     }),
-    [data, error, isLoading, isValidating]
+    [data, error, isLoading, isValidating, mutate]
   );
 
   return memoizedValue;

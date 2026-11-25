@@ -1,7 +1,9 @@
 import useSWR from 'swr';
 import { useMemo } from 'react';
 
-import { fetcher, endpoints, extractMembers } from 'src/lib/axios';
+import { fetcher, endpoints } from 'src/lib/axios';
+
+import { fetchAllMembers } from './skill';
 
 // ----------------------------------------------------------------------
 
@@ -13,24 +15,29 @@ const swrOptions = {
 
 // ----------------------------------------------------------------------
 
-export function useGetAssessments() {
-  const url = endpoints.assessment.list;
+// Clé SWR des listes complètes (toutes les pages) : [url, 'all']
+export const ALL_ASSESSMENTS_KEY = [endpoints.assessment.list, 'all'];
 
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
+const allPagesFetcher = ([url]) => fetchAllMembers(url);
 
-  const assessments = extractMembers(data);
+export function useGetAssessments({ enabled = true } = {}) {
+  const { data, isLoading, error, isValidating, mutate } = useSWR(
+    enabled ? ALL_ASSESSMENTS_KEY : null,
+    allPagesFetcher,
+    swrOptions
+  );
 
-  const memoizedValue = useMemo(
-    () => ({
+  const memoizedValue = useMemo(() => {
+    const assessments = data || [];
+    return {
       assessments,
       assessmentsLoading: isLoading,
       assessmentsError: error,
       assessmentsValidating: isValidating,
       assessmentsEmpty: !isLoading && !isValidating && !assessments.length,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, error, isLoading, isValidating]
-  );
+      assessmentsMutate: mutate,
+    };
+  }, [data, error, isLoading, isValidating, mutate]);
 
   return memoizedValue;
 }
@@ -40,7 +47,7 @@ export function useGetAssessments() {
 export function useGetAssessment(assessmentId) {
   const url = assessmentId ? `${endpoints.assessment.details}/${assessmentId}` : '';
 
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
 
   const memoizedValue = useMemo(
     () => ({
@@ -48,8 +55,9 @@ export function useGetAssessment(assessmentId) {
       assessmentLoading: isLoading,
       assessmentError: error,
       assessmentValidating: isValidating,
+      assessmentMutate: mutate,
     }),
-    [data, error, isLoading, isValidating]
+    [data, error, isLoading, isValidating, mutate]
   );
 
   return memoizedValue;

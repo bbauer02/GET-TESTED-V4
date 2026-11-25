@@ -72,14 +72,20 @@ export function DocumentTypeCreateEditForm({ currentDocumentType }) {
         toast.success(t('create_success'));
       }
 
-      await mutate(endpoints.documentType.list, undefined, { revalidate: true });
+      // Sélecteurs (clé simple), liste paginée ([url, { params }]) et détail
+      await mutate(
+        (key) =>
+          key === endpoints.documentType.list ||
+          (Array.isArray(key) && key[0] === endpoints.documentType.list)
+      );
+      if (isEdit) {
+        await mutate(`${endpoints.documentType.details}/${currentDocumentType.id}`);
+      }
 
       router.push(paths.dashboard.documentType.root);
     } catch (error) {
       console.error(error);
-      toast.error(
-        error?.message || (isEdit ? t('edit_error') : t('create_error'))
-      );
+      toast.error(error?.message || (isEdit ? t('edit_error') : t('create_error')));
     }
   });
 
@@ -89,11 +95,7 @@ export function DocumentTypeCreateEditForm({ currentDocumentType }) {
         <Stack spacing={3}>
           <Field.Text name="label" label={t('label_name')} />
 
-          <Field.Text
-            name="code"
-            label={t('label_code')}
-            helperText={t('code_helper')}
-          />
+          <Field.Text name="code" label={t('label_code')} helperText={t('code_helper')} />
         </Stack>
 
         <Stack alignItems="flex-end" sx={{ mt: 3 }}>

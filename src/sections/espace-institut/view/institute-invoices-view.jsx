@@ -11,6 +11,7 @@ import Card from '@mui/material/Card';
 import Table from '@mui/material/Table';
 import Stack from '@mui/material/Stack';
 import Divider from '@mui/material/Divider';
+import Skeleton from '@mui/material/Skeleton';
 import TableBody from '@mui/material/TableBody';
 import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
@@ -31,6 +32,7 @@ import {
   useTable,
   emptyRows,
   TableNoData,
+  TableSkeleton,
   getComparator,
   TableEmptyRows,
   TableHeadCustom,
@@ -46,8 +48,9 @@ import { useCurrentInstitute } from 'src/auth/hooks/use-current-institute';
 
 // ----------------------------------------------------------------------
 
+// Le tri porte sur des champs plats (buyerName / sellerName) : les objets buyer / seller ne sont pas comparables
 const TABLE_HEAD_EMISES = [
-  { id: 'buyer', label: 'Client' },
+  { id: 'buyerName', label: 'Client' },
   { id: 'invoiceDate', label: 'Date' },
   { id: 'totalTTC', label: 'Montant TTC' },
   { id: 'status', label: 'Statut' },
@@ -55,12 +58,14 @@ const TABLE_HEAD_EMISES = [
 ];
 
 const TABLE_HEAD_RECUES = [
-  { id: 'seller', label: 'Émetteur' },
+  { id: 'sellerName', label: 'Émetteur' },
   { id: 'invoiceDate', label: 'Date' },
   { id: 'totalTTC', label: 'Montant TTC' },
   { id: 'status', label: 'Statut' },
   { id: '', width: 64 },
 ];
+
+const SECTIONS = ['emises', 'recues', 'avoirs'];
 
 // ----------------------------------------------------------------------
 
@@ -69,29 +74,38 @@ export function InstituteInvoicesView() {
   const currentInstitute = useCurrentInstitute();
   const searchParams = useSearchParams();
 
-  const initialSection = searchParams.get('section') === 'recues' ? 'recues' : 'emises';
+  const initialSection = SECTIONS.includes(searchParams.get('section'))
+    ? searchParams.get('section')
+    : 'emises';
   const initialStatus = ['PAID', 'ISSUED'].includes(searchParams.get('status'))
     ? searchParams.get('status')
     : 'all';
 
-  const tableEmises = useTable({ defaultOrderBy: 'invoiceDate' });
-  const tableRecues = useTable({ defaultOrderBy: 'invoiceDate' });
+  // Les plus récentes d'abord
+  const tableEmises = useTable({ defaultOrderBy: 'invoiceDate', defaultOrder: 'desc' });
+  const tableRecues = useTable({ defaultOrderBy: 'invoiceDate', defaultOrder: 'desc' });
+  const tableAvoirs = useTable({ defaultOrderBy: 'invoiceDate', defaultOrder: 'desc' });
 
   const { invoices, invoicesLoading, invoicesError, invoicesMutate } =
     useGetInstituteInvoices(currentInstitute?.id);
 
-  // Séparer factures émises (ENROLLMENT = CA) et reçues (COMMISSION = charges)
-  const { emises, recues } = useMemo(() => {
+  // Séparer factures émises (ENROLLMENT = CA), reçues (COMMISSION = charges) et avoirs
+  // (CREDIT_NOTE, montant négatif) : les avoirs faussaient les totaux « Émises / En attente »
+  const { emises, recues, avoirs } = useMemo(() => {
     const e = [];
     const r = [];
+    const a = [];
     (invoices || []).forEach((inv) => {
-      if (inv.businessType === 'PLATFORM_COMMISSION') {
-        r.push(inv);
+      const row = { ...inv, buyerName: inv.buyer?.name || '', sellerName: inv.seller?.name || '' };
+      if (inv.invoiceType === 'CREDIT_NOTE') {
+        a.push(row);
+      } else if (inv.businessType === 'PLATFORM_COMMISSION') {
+        r.push(row);
       } else {
-        e.push(inv);
+        e.push(row);
       }
     });
-    return { emises: e, recues: r };
+    return { emises: e, recues: r, avoirs: a };
   }, [invoices]);
 
   // --- Section active : émises ou reçues ---
@@ -102,13 +116,17 @@ export function InstituteInvoicesView() {
       setSection({ value: newValue });
       tableEmises.onResetPage();
       tableRecues.onResetPage();
+      tableAvoirs.onResetPage();
     },
-    [setSection, tableEmises, tableRecues]
+    [setSection, tableEmises, tableRecues, tableAvoirs]
   );
 
-  const currentData = section.value === 'emises' ? emises : recues;
-  const currentTable = section.value === 'emises' ? tableEmises : tableRecues;
-  const currentHead = section.value === 'emises' ? TABLE_HEAD_EMISES : TABLE_HEAD_RECUES;
+  const SECTION_DATA = {
+    emises: { data: emises, table: tableEmises, head: TABLE_HEAD_EMISES },
+    recues: { data: recues, table: tableRecues, head: TABLE_HEAD_RECUES },
+    avoirs: { data: avoirs, table: tableAvoirs, head: TABLE_HEAD_EMISES },
+  };
+  const { data: currentData, table: currentTable, head: currentHead } = SECTION_DATA[section.value];
 
   // --- Filtres ---
   const filters = useSetState({
@@ -133,7 +151,7 @@ export function InstituteInvoicesView() {
     currentFilters.status !== 'all' ||
     (!!currentFilters.startDate && !!currentFilters.endDate);
 
-  const notFound = (!dataFiltered.length && canReset) || !dataFiltered.length;
+  const notFound = !invoicesLoading && !dataFiltered.length;
 
   // --- Helpers analytics ---
   const getLength = (data, status) => data.filter((item) => item.status === status).length;
@@ -211,6 +229,16 @@ export function InstituteInvoicesView() {
             </Label>
           }
         />
+        <Tab
+          value="avoirs"
+          label="Avoirs"
+          iconPosition="end"
+          icon={
+            <Label variant="filled" color="error">
+              {avoirs.length}
+            </Label>
+          }
+        />
       </Tabs>
 
       {section.value === 'emises' && (
@@ -225,9 +253,19 @@ export function InstituteInvoicesView() {
         </Typography>
       )}
 
+      {section.value === 'avoirs' && (
+        <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+          Avoirs émis à la suite d&apos;un remboursement (montants négatifs, exclus des totaux des
+          factures)
+        </Typography>
+      )}
+
       {/* Analytics */}
       <Card sx={{ mb: { xs: 3, md: 5 } }}>
         <Scrollbar sx={{ minHeight: 108 }}>
+          {invoicesLoading ? (
+            <Skeleton variant="rounded" sx={{ m: 2, height: 76 }} />
+          ) : (
           <Stack
             divider={<Divider orientation="vertical" flexItem sx={{ borderStyle: 'dashed' }} />}
             sx={{ py: 2, flexDirection: 'row' }}
@@ -257,6 +295,7 @@ export function InstituteInvoicesView() {
               color={theme.vars.palette.warning.main}
             />
           </Stack>
+          )}
         </Scrollbar>
       </Card>
 
@@ -316,7 +355,11 @@ export function InstituteInvoicesView() {
             />
 
             <TableBody>
-              {dataFiltered
+              {invoicesLoading && (
+                <TableSkeleton rowCount={5} cellCount={currentHead.length} sx={{ height: 76 }} />
+              )}
+
+              {!invoicesLoading && dataFiltered
                 .slice(
                   currentTable.page * currentTable.rowsPerPage,
                   currentTable.page * currentTable.rowsPerPage + currentTable.rowsPerPage
@@ -333,7 +376,7 @@ export function InstituteInvoicesView() {
 
               <TableEmptyRows
                 height={currentTable.dense ? 56 : 76}
-                emptyRows={emptyRows(
+                emptyRows={invoicesLoading ? 0 : emptyRows(
                   currentTable.page,
                   currentTable.rowsPerPage,
                   dataFiltered.length

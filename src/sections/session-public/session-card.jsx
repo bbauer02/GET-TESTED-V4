@@ -165,7 +165,7 @@ export function SessionCard({ session, basePath, sx, ...other }) {
               fontWeight: placesLeft <= 5 ? 'bold' : 'normal',
             }}
           >
-            {placesLeft > 0 ? t('places_remaining_other', { count: placesLeft }) : t('full')}
+            {placesLeft > 0 ? t('places_remaining', { count: placesLeft }) : t('full')}
           </Typography>
         )}
       </Stack>

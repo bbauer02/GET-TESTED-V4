@@ -50,7 +50,7 @@ export function JwtForgotPasswordView() {
       setSentTo(data.email);
     } catch (error) {
       console.error(error);
-      setErrorMessage(getErrorMessage(error));
+      setErrorMessage(getErrorMessage(error, t('forgot_password_error')));
     }
   });
 

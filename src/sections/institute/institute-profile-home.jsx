@@ -1,5 +1,6 @@
 'use client';
 
+import { mutate } from 'swr';
 import { toast } from 'sonner';
 import { useState, useEffect, useCallback } from 'react';
 
@@ -24,7 +25,7 @@ import InputAdornment from '@mui/material/InputAdornment';
 
 import { fDate } from 'src/utils/format-time';
 
-import axiosInstance from 'src/lib/axios';
+import axiosInstance, { endpoints } from 'src/lib/axios';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -45,9 +46,12 @@ const SOCIAL_ICONS = {
 export function InstituteProfileHome({ institute, memberships, sessions, sx, ...other }) {
   const openSessions = sessions.filter((s) => s.status === 'OPEN');
 
-  const admins = memberships.filter((m) => m.role === 'ADMIN');
-  const teachers = memberships.filter((m) => m.role === 'TEACHER');
-  const staff = memberships.filter((m) => m.role === 'STAFF');
+  // Équipe de l'institut : ni les candidats (CUSTOMER) ni les membres archivés
+  const team = memberships.filter((m) => m.status !== 'ARCHIVED');
+  const admins = team.filter((m) => m.role === 'ADMIN');
+  const teachers = team.filter((m) => m.role === 'TEACHER');
+  const staff = team.filter((m) => m.role === 'STAFF');
+  const teamCount = admins.length + teachers.length + staff.length;
 
   const [commission, setCommission] = useState('');
   const [savingCommission, setSavingCommission] = useState(false);
@@ -66,13 +70,15 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
         { commissionPercent: commission === '' ? null : commission },
         { headers: { 'Content-Type': 'application/merge-patch+json' } }
       );
+      // Rafraîchit le détail de l'institut (« Taux actuel »)
+      await mutate(`${endpoints.institute.details}/${institute.id}`);
       toast.success('Commission mise à jour !');
     } catch (error) {
       toast.error(error.message || 'Erreur');
     } finally {
       setSavingCommission(false);
     }
-  }, [institute.stripeAccount, commission]);
+  }, [institute.stripeAccount, institute.id, commission]);
 
   // ------------------------------------
 
@@ -90,7 +96,7 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
         </Stack>
 
         <Stack sx={{ width: 1 }}>
-          {memberships.length}
+          {teamCount}
           <Box component="span" sx={{ color: 'text.secondary', typography: 'body2' }}>
             Membres
           </Box>
@@ -101,7 +107,7 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
 
   const renderAbout = () => (
     <Card>
-      <CardHeader title="A propos" />
+      <CardHeader title="À propos" />
 
       <Box
         sx={{
@@ -116,11 +122,7 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
           <Box sx={{ gap: 2, display: 'flex', lineHeight: '24px' }}>
             <Iconify width={24} icon="mingcute:location-fill" />
             <span>
-              {[
-                institute.address?.address1,
-                institute.address?.zipcode,
-                institute.address?.city,
-              ]
+              {[institute.address?.address1, institute.address?.zipcode, institute.address?.city]
                 .filter(Boolean)
                 .join(', ')}
             </span>
@@ -140,7 +142,11 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
           <Box sx={{ gap: 2, display: 'flex', lineHeight: '24px' }}>
             <Iconify width={24} icon="solar:link-bold" />
             <Link
-              href={institute.siteweb.startsWith('http') ? institute.siteweb : `https://${institute.siteweb}`}
+              href={
+                institute.siteweb.startsWith('http')
+                  ? institute.siteweb
+                  : `https://${institute.siteweb}`
+              }
               target="_blank"
               rel="noopener"
               color="inherit"
@@ -234,7 +240,12 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
             const fullName = [user.firstname, user.lastname].filter(Boolean).join(' ') || '—';
 
             return (
-              <Stack key={membership.id || membership['@id']} direction="row" alignItems="center" spacing={2}>
+              <Stack
+                key={membership.id || membership['@id']}
+                direction="row"
+                alignItems="center"
+                spacing={2}
+              >
                 <Avatar alt={fullName} src={user.avatar} sx={{ width: 40, height: 40 }}>
                   {fullName.charAt(0).toUpperCase()}
                 </Avatar>
@@ -332,21 +343,36 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
               <Box sx={{ gap: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
                 <Label
                   color={stripe.chargesEnabled ? 'success' : 'warning'}
-                  startIcon={<Iconify icon={stripe.chargesEnabled ? 'mdi:check-circle' : 'mdi:clock-outline'} width={16} />}
+                  startIcon={
+                    <Iconify
+                      icon={stripe.chargesEnabled ? 'mdi:check-circle' : 'mdi:clock-outline'}
+                      width={16}
+                    />
+                  }
                 >
                   {stripe.chargesEnabled ? 'Paiements actifs' : 'Paiements inactifs'}
                 </Label>
 
                 <Label
                   color={stripe.payoutsEnabled ? 'success' : 'warning'}
-                  startIcon={<Iconify icon={stripe.payoutsEnabled ? 'mdi:check-circle' : 'mdi:clock-outline'} width={16} />}
+                  startIcon={
+                    <Iconify
+                      icon={stripe.payoutsEnabled ? 'mdi:check-circle' : 'mdi:clock-outline'}
+                      width={16}
+                    />
+                  }
                 >
                   {stripe.payoutsEnabled ? 'Virements actifs' : 'Virements inactifs'}
                 </Label>
 
                 <Label
                   color={stripe.onboardingComplete ? 'success' : 'error'}
-                  startIcon={<Iconify icon={stripe.onboardingComplete ? 'mdi:check-circle' : 'mdi:alert-circle'} width={16} />}
+                  startIcon={
+                    <Iconify
+                      icon={stripe.onboardingComplete ? 'mdi:check-circle' : 'mdi:alert-circle'}
+                      width={16}
+                    />
+                  }
                 >
                   {stripe.onboardingComplete ? 'Vérifié' : 'Non vérifié'}
                 </Label>
@@ -381,8 +407,8 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
               </Stack>
 
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                Laissez vide pour utiliser le taux par défaut de la plateforme.
-                Taux actuel : {stripe.commissionPercent ? `${stripe.commissionPercent}%` : 'défaut (10%)'}
+                Laissez vide pour utiliser le taux par défaut de la plateforme. Taux actuel :{' '}
+                {stripe.commissionPercent ? `${stripe.commissionPercent}%` : 'défaut (10%)'}
               </Typography>
             </>
           )}

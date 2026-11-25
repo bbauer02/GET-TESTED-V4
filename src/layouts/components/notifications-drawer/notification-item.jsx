@@ -194,17 +194,6 @@ export function NotificationItem({ notification }) {
     </Box>
   );
 
-  const renderPaymentAction = () => (
-    <Box sx={{ gap: 1, mt: 1.5, display: 'flex' }}>
-      <Button size="small" variant="contained">
-        Pay
-      </Button>
-      <Button size="small" variant="outlined">
-        Decline
-      </Button>
-    </Box>
-  );
-
   return (
     <ListItemButton
       disableRipple
@@ -225,7 +214,6 @@ export function NotificationItem({ notification }) {
         {notification.type === 'project' && renderProjectAction()}
         {notification.type === 'file' && renderFileAction()}
         {notification.type === 'tags' && renderTagsAction()}
-        {notification.type === 'payment' && renderPaymentAction()}
       </Box>
     </ListItemButton>
   );

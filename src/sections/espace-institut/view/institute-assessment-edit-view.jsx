@@ -4,15 +4,19 @@ import { useState, useEffect } from 'react';
 
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 
 import { paths } from 'src/routes/paths';
 import { useParams } from 'src/routes/hooks';
+import { RouterLink } from 'src/routes/components';
 
 import axios from 'src/lib/axios';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetAssessment } from 'src/actions/assessment';
 
 import { Iconify } from 'src/components/iconify';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
@@ -21,6 +25,8 @@ import { AssessmentCreateEditForm } from 'src/sections/assessment/assessment-cre
 
 import { useCurrentInstitute } from 'src/auth/hooks';
 
+import { isAssessmentOwner } from '../utils/assessment-ownership';
+
 // ----------------------------------------------------------------------
 
 const TABS = [
@@ -28,12 +34,35 @@ const TABS = [
   { value: 'skills', label: 'Compétences', icon: 'solar:star-bold' },
 ];
 
+
+// ----------------------------------------------------------------------
+
+function NotFoundContent({ title, error, backHref, backLabel }) {
+  return (
+    <LoadErrorContent
+      error={error}
+      title={title}
+      action={
+        <Button
+          component={RouterLink}
+          href={backHref}
+          variant="outlined"
+          color="inherit"
+          sx={{ mt: 2 }}
+        >
+          {backLabel}
+        </Button>
+      }
+    />
+  );
+}
+
 // ----------------------------------------------------------------------
 
 export function InstituteAssessmentEditView() {
   const { id } = useParams();
   const currentInstitute = useCurrentInstitute();
-  const { assessment, assessmentLoading } = useGetAssessment(id);
+  const { assessment, assessmentLoading, assessmentError } = useGetAssessment(id);
 
   const [currentTab, setCurrentTab] = useState('general');
   const [resolvedAssessment, setResolvedAssessment] = useState(null);
@@ -75,9 +104,25 @@ export function InstituteAssessmentEditView() {
     };
   }, [assessment]);
 
+  if (assessmentError || (!assessmentLoading && !assessment && id)) {
+    return (
+      <DashboardContent>
+        <NotFoundContent
+          title="Test introuvable"
+          error={assessmentError}
+          backHref={paths.dashboard.espaceInstitut.assessments}
+          backLabel="Retour aux tests"
+        />
+      </DashboardContent>
+    );
+  }
+
   if (assessmentLoading || resolvingLevels || !resolvedAssessment || !currentInstitute) {
     return <LoadingScreen />;
   }
+
+  // Seul l'institut propriétaire peut modifier le test (un test sous licence est en lecture seule)
+  const canEdit = isAssessmentOwner(resolvedAssessment, currentInstitute.id);
 
   return (
     <DashboardContent>
@@ -104,13 +149,18 @@ export function InstituteAssessmentEditView() {
         ))}
       </Tabs>
 
-      {currentTab === 'general' && (
+      {!canEdit && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          Ce test n&apos;appartient pas à votre institut (test interne ou sous licence) : il est en
+          lecture seule.
+        </Alert>
+      )}
+
+      {currentTab === 'general' && canEdit && (
         <AssessmentCreateEditForm currentAssessment={resolvedAssessment} instituteId={currentInstitute.id} />
       )}
 
-      {currentTab === 'skills' && (
-        <AssessmentSkillsTab assessmentId={id} canEdit />
-      )}
+      {currentTab === 'skills' && <AssessmentSkillsTab assessmentId={id} canEdit={canEdit} />}
     </DashboardContent>
   );
 }

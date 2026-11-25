@@ -84,6 +84,78 @@ export async function revokeRefreshToken() {
   }
 }
 
+// ----------------------------------------------------------------------
+// Messages d'erreur affichables
+
+// Messages génériques ou techniques (Symfony, API Platform, JWT) : jamais montrés tels quels
+const TECHNICAL_API_MESSAGES = [
+  /^access denied/i,
+  /^not found\.?$/i,
+  /^the user doesn't have/i,
+  /^an error occurred\.?$/i,
+  /^internal server error\.?$/i,
+  /^bad request\.?$/i,
+  /^unauthorized\.?$/i,
+  /^forbidden\.?$/i,
+  /^invalid credentials\.?$/i,
+  /^(expired|invalid) jwt token\.?$/i,
+  /^jwt token not found\.?$/i,
+  /^full authentication is required/i,
+  /^method not allowed/i,
+  /^no route found/i,
+  /^the content-type .* is not supported/i,
+  /^the input data is misformatted/i,
+  /^syntax error/i,
+  /^invalid iri/i,
+  /^item not found for/i,
+  /^unable to generate an iri/i,
+  /^nested documents for attribute/i,
+  /^cannot create an instance of/i,
+  /^the type of the .* attribute must be/i,
+  /^proxy error$/i,
+];
+
+// Message par code HTTP quand l'API ne fournit rien d'utile
+const HTTP_STATUS_MESSAGES = {
+  401: 'Votre session a expiré. Veuillez vous reconnecter.',
+  403: "Vous n'avez pas les droits nécessaires pour effectuer cette action.",
+  413: 'Le fichier envoyé est trop volumineux.',
+  429: 'Trop de tentatives. Veuillez réessayer dans quelques instants.',
+};
+
+/** Texte brut renvoyé par l'API (pour les logs ou un traitement spécifique par l'appelant). */
+function getRawApiMessage(data) {
+  if (!data || typeof data !== 'object') return '';
+  const raw = data['hydra:description'] || data.detail || data.description || data.message || '';
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+/**
+ * Message affichable à l'utilisateur, ou chaîne vide :
+ * - erreurs de validation : messages des violations, sans le nom du champ ;
+ * - sinon le message de l'API s'il est explicite (pas d'erreur 500 ni de message technique) ;
+ * - sinon un message français selon le code HTTP (403, 429…), ou rien.
+ */
+function getUserMessage(status, data, isAuthRequest) {
+  const violations = Array.isArray(data?.violations) ? data.violations : [];
+  const violationMessages = [
+    ...new Set(violations.map((violation) => violation?.message).filter(Boolean)),
+  ];
+  if (violationMessages.length) {
+    return violationMessages.join(' ');
+  }
+
+  const raw = status === 500 ? '' : getRawApiMessage(data);
+  if (raw && !TECHNICAL_API_MESSAGES.some((pattern) => pattern.test(raw))) {
+    return raw;
+  }
+
+  // Connexion / inscription : l'écran gère lui-même les 401 (identifiants invalides)
+  if (status === 401 && isAuthRequest) return '';
+
+  return HTTP_STATUS_MESSAGES[status] || '';
+}
+
 axiosInstance.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -107,22 +179,24 @@ axiosInstance.interceptors.response.use(
       }
     }
 
+    const status = error?.response?.status;
     const data = error?.response?.data;
-    const message =
-      data?.['hydra:description'] ||
-      data?.detail ||
-      data?.message ||
-      error?.message ||
-      'Something went wrong!';
+    const isAuthRequest = AUTH_URLS.some((url) => originalRequest?.url?.startsWith(url));
+    const detail = getRawApiMessage(data);
+    const message = getUserMessage(status, data, isAuthRequest);
+
     // Statuts attendus par l'appelant (ex. 404 = ressource pas encore créée) : pas de log
-    if (!originalRequest?.expectedStatuses?.includes(error?.response?.status)) {
-      console.error('Axios error:', message);
+    if (!originalRequest?.expectedStatuses?.includes(status)) {
+      console.error('Axios error:', status ?? '', detail || error?.message);
     }
 
-    // Erreur enrichie : code HTTP et erreurs de validation par champ (API Platform)
+    // Erreur enrichie : `message` ne contient qu'un message affichable (vide sinon, l'appelant
+    // affiche alors son propre message), plus le code HTTP, le texte brut de l'API et les
+    // erreurs de validation par champ (API Platform)
     const enrichedError = new Error(message);
-    enrichedError.status = error?.response?.status;
-    enrichedError.violations = data?.violations || [];
+    enrichedError.status = status;
+    enrichedError.detail = detail;
+    enrichedError.violations = Array.isArray(data?.violations) ? data.violations : [];
     return Promise.reject(enrichedError);
   }
 );

@@ -25,8 +25,8 @@ import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
 
-import { fDate } from 'src/utils/format-time';
 import { exportToCsv } from 'src/utils/export-csv';
+import { fDate, fDateTime } from 'src/utils/format-time';
 import { getEnrollmentPayment, PAYMENT_STATE_COLORS } from 'src/utils/enrollment-payment';
 
 import { endpoints } from 'src/lib/axios';
@@ -217,7 +217,7 @@ export function InstituteCandidatsView() {
       <CustomBreadcrumbs
         heading="Candidats"
         links={[
-          { name: 'Tableau de bord', href: paths.dashboard.espaceInstitut.root },
+          { name: 'Tableau de bord', href: paths.dashboard.root },
           { name: 'Candidats' },
         ]}
         action={
@@ -225,6 +225,7 @@ export function InstituteCandidatsView() {
             variant="soft"
             color="inherit"
             startIcon={<Iconify icon="solar:export-bold" />}
+            disabled={!filteredEnrollments.length}
             onClick={() =>
               exportToCsv(
                 filteredEnrollments,
@@ -234,9 +235,9 @@ export function InstituteCandidatsView() {
                   { key: (r) => `${r.user?.firstname || r.user?.firstName || ''} ${r.user?.lastname || r.user?.lastName || ''}`, label: 'Candidat' },
                   { key: (r) => r.user?.email || '', label: 'Email' },
                   { key: (r) => r.session?.assessment?.label || '', label: 'Test' },
-                  { key: (r) => r.session?.start || '', label: 'Date session' },
+                  { key: (r) => (r.session?.start ? fDateTime(r.session.start) : ''), label: 'Date session' },
                   { key: (r) => PAYMENT_LABELS[getRowState(r)], label: 'Paiement' },
-                  { key: (r) => r.registrationDate || '', label: "Date d'inscription" },
+                  { key: (r) => (r.registrationDate ? fDate(r.registrationDate) : ''), label: "Date d'inscription" },
                 ],
                 'candidats'
               )

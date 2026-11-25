@@ -13,7 +13,7 @@ export const GENDER_OPTIONS = [
 ];
 
 export const LANGUAGES = [
-  { code: 'fr', label: 'Francais', countryCode: 'FR' },
+  { code: 'fr', label: 'Français', countryCode: 'FR' },
   { code: 'en', label: 'Anglais', countryCode: 'GB' },
   { code: 'es', label: 'Espagnol', countryCode: 'ES' },
   { code: 'de', label: 'Allemand', countryCode: 'DE' },

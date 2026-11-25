@@ -3,6 +3,8 @@
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 
+import { useTranslate } from 'src/locales';
+
 import { Iconify } from '../iconify';
 
 // ----------------------------------------------------------------------
@@ -10,11 +12,13 @@ import { Iconify } from '../iconify';
 export const chipProps = { size: 'small', variant: 'soft' };
 
 export function FiltersResult({ sx, onReset, children, totalResults, ...other }) {
+  const { t } = useTranslate('common');
+
   return (
     <ResultRoot sx={sx} {...other}>
       <ResultLabel>
         <strong>{totalResults}</strong>
-        <span> results found</span>
+        <span> {t('results_found', { count: Number(totalResults) || 0 })}</span>
       </ResultLabel>
 
       <ResultContent>
@@ -25,7 +29,7 @@ export function FiltersResult({ sx, onReset, children, totalResults, ...other })
           onClick={onReset}
           startIcon={<Iconify icon="solar:trash-bin-trash-bold" />}
         >
-          Clear
+          {t('clear_filters')}
         </Button>
       </ResultContent>
     </ResultRoot>

@@ -33,6 +33,7 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 
+import { useAuthContext } from 'src/auth/hooks';
 import { getErrorMessage } from 'src/auth/utils/error-message';
 
 import { SessionEnrollmentSmsDialog } from './session-enrollment-sms-dialog';
@@ -70,9 +71,25 @@ const EXAM_STATUS = {
 };
 
 const INVOICE_TYPE_LABELS = {
+  CREDIT_NOTE: 'Avoir',
   ENROLLMENT: 'Inscription',
   PLATFORM_COMMISSION: 'Commission plateforme',
 };
+
+// ----------------------------------------------------------------------
+
+/**
+ * La suppression d'une inscription n'est possible que pendant la période d'inscription (mêmes
+ * règles que l'API : session ouverte et date limite non dépassée ; l'administrateur plateforme
+ * peut aussi supprimer en brouillon et après la date limite).
+ */
+function canDeleteEnrollment(session, isPlatformAdmin) {
+  const status = session?.status;
+  if (!status) return true;
+  if (status !== 'OPEN' && !(isPlatformAdmin && status === 'DRAFT')) return false;
+  const limit = session?.limitDateSubscribe;
+  return isPlatformAdmin || !limit || new Date() <= new Date(limit);
+}
 
 // ----------------------------------------------------------------------
 
@@ -99,6 +116,10 @@ export function InstituteCandidateDetailsDrawer({
   onDeleted,
 }) {
   const { t } = useTranslate('session_management');
+  const { user } = useAuthContext();
+  const isPlatformAdmin = user?.role === 'admin';
+  // Les factures ne sont consultables que par l'administrateur de l'institut (garde de la page factures)
+  const canViewInvoices = user?.currentInstitute?.membershipRole === 'ADMIN';
 
   const enrollmentId = enrollmentIdProp || toEntityId(initialEnrollment);
   const { enrollment: fetched, enrollmentLoading, enrollmentMutate } = useGetInstituteEnrollment(
@@ -181,6 +202,11 @@ export function InstituteCandidateDetailsDrawer({
                     onSms={smsDialog.onTrue}
                     onTransfer={transferDialog.onTrue}
                     onDelete={deleteDialog.onTrue}
+                    deleteBlockedReason={
+                      canDeleteEnrollment(resolvedSession, isPlatformAdmin)
+                        ? null
+                        : t('delete_enrollment_disabled')
+                    }
                   />
                 </>
               )}
@@ -194,7 +220,7 @@ export function InstituteCandidateDetailsDrawer({
               />
 
               <Divider />
-              <PaymentSection enrollment={enrollment} />
+              <PaymentSection enrollment={enrollment} canViewInvoices={canViewInvoices} />
               <Divider />
               <ExamsSection enrollment={enrollment} />
             </Box>
@@ -323,7 +349,7 @@ function CandidateHeader({ enrollment, session, t }) {
 
 // ----------------------------------------------------------------------
 
-function ActionsSection({ enrollment, t, onSms, onTransfer, onDelete }) {
+function ActionsSection({ enrollment, t, onSms, onTransfer, onDelete, deleteBlockedReason }) {
   const phone = getEnrollmentPhoneE164(enrollment);
   const whatsAppUrl = buildWhatsAppUrl(enrollment, '');
   const isCancelled = enrollment.status === 'CANCELLED';
@@ -376,15 +402,20 @@ function ActionsSection({ enrollment, t, onSms, onTransfer, onDelete }) {
           {t('transfer')}
         </Button>
 
-        <Button
-          size="small"
-          variant="soft"
-          color="error"
-          onClick={onDelete}
-          startIcon={<Iconify icon="solar:trash-bin-trash-bold" />}
-        >
-          {t('delete_enrollment')}
-        </Button>
+        <Tooltip title={deleteBlockedReason || ''}>
+          <span>
+            <Button
+              size="small"
+              variant="soft"
+              color="error"
+              disabled={!!deleteBlockedReason}
+              onClick={onDelete}
+              startIcon={<Iconify icon="solar:trash-bin-trash-bold" />}
+            >
+              {t('delete_enrollment')}
+            </Button>
+          </span>
+        </Tooltip>
       </Stack>
     </Stack>
   );
@@ -467,7 +498,7 @@ function CommentSection({ enrollment, editable, t, onSaved }) {
 
 // ----------------------------------------------------------------------
 
-function PaymentSection({ enrollment }) {
+function PaymentSection({ enrollment, canViewInvoices }) {
   const invoices = enrollment.invoices || [];
   const enrollmentInvoices = invoices.filter((inv) => inv.businessType !== 'PLATFORM_COMMISSION');
 
@@ -482,7 +513,11 @@ function PaymentSection({ enrollment }) {
       ) : (
         <Stack spacing={1.25}>
           {enrollmentInvoices.map((invoice) => (
-            <InvoiceRow key={invoice.id || invoice['@id']} invoice={invoice} />
+            <InvoiceRow
+              key={invoice.id || invoice['@id']}
+              invoice={invoice}
+              linkable={canViewInvoices}
+            />
           ))}
         </Stack>
       )}
@@ -490,11 +525,16 @@ function PaymentSection({ enrollment }) {
   );
 }
 
-function InvoiceRow({ invoice }) {
+function InvoiceRow({ invoice, linkable }) {
   const statusMeta = INVOICE_STATUS[invoice.status] || { label: invoice.status || '—', color: 'default' };
-  const typeLabel = INVOICE_TYPE_LABELS[invoice.businessType] || invoice.businessType || '';
+  const typeLabel =
+    (invoice.invoiceType === 'CREDIT_NOTE' && INVOICE_TYPE_LABELS.CREDIT_NOTE) ||
+    INVOICE_TYPE_LABELS[invoice.businessType] ||
+    invoice.businessType ||
+    '';
   const invoiceId = invoice.id || (invoice['@id'] || '').split('/').pop();
-  const href = invoiceId ? paths.dashboard.espaceInstitut.invoiceDetails(invoiceId) : null;
+  const href =
+    linkable && invoiceId ? paths.dashboard.espaceInstitut.invoiceDetails(invoiceId) : null;
 
   return (
     <Box

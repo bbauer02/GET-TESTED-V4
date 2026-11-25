@@ -90,5 +90,9 @@
   "payment_status_PENDING": "En attente",
   "payment_status_COMPLETED": "Reçu",
   "payment_status_FAILED": "Échec",
-  "payment_status_REFUNDED": "Remboursé"
+  "payment_status_REFUNDED": "Remboursé",
+  "payment_amount_too_high": "Le montant dépasse le reste à payer ({{remaining}}).",
+  "not_found_title": "Facture introuvable",
+  "not_found_description": "Cette facture n'existe pas ou vous n'y avez pas accès.",
+  "back_to_list": "Retour à la liste"
 }

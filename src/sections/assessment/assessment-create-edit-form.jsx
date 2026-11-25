@@ -2,9 +2,9 @@
 
 import { z } from 'zod';
 import { mutate } from 'swr';
+import { useMemo, useState, useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, useFieldArray } from 'react-hook-form';
-import { useRef, useMemo, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -20,11 +20,14 @@ import { useRouter } from 'src/routes/hooks';
 
 import { useTranslate } from 'src/locales';
 import axios, { endpoints } from 'src/lib/axios';
-import { useGetAssessments } from 'src/actions/assessment';
+import { useGetInstituteAssessments } from 'src/actions/espace-institut';
+import { useGetAssessments, ALL_ASSESSMENTS_KEY } from 'src/actions/assessment';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
+
+import { getErrorMessage } from 'src/auth/utils/error-message';
 
 // ----------------------------------------------------------------------
 
@@ -36,14 +39,14 @@ function getLevelIri(level) {
 
 const LevelSchema = z.object({
   iri: z.string().optional(),
-  label: z.string().min(1, { message: 'Le label est requis !' }),
-  ref: z.string().min(1, { message: 'La ref est requise !' }).max(50),
+  label: z.string().min(1, { message: 'Le libellé est requis !' }),
+  ref: z.string().min(1, { message: 'La référence est requise !' }).max(50),
   description: z.string(),
 });
 
 const AssessmentSchema = z.object({
-  label: z.string().min(1, { message: 'Le label est requis !' }),
-  ref: z.string().min(1, { message: 'La ref est requise !' }).max(50),
+  label: z.string().min(1, { message: 'Le libellé est requis !' }),
+  ref: z.string().min(1, { message: 'La référence est requise !' }).max(50),
   isInternal: z.boolean(),
   parent: z.string().nullable(),
   levels: z.array(LevelSchema),
@@ -78,7 +81,11 @@ export function AssessmentCreateEditForm({ currentAssessment, instituteId }) {
 
   const isEdit = !!currentAssessment;
 
-  const { assessments } = useGetAssessments();
+  // Test parent : dans l'espace institut, seulement les tests internes, possédés ou sous licence
+  // (liste complète, non paginée) ; côté plateforme, tous les tests (toutes les pages).
+  const { assessments: platformAssessments } = useGetAssessments({ enabled: !instituteId });
+  const { assessments: instituteAssessments } = useGetInstituteAssessments(instituteId);
+  const assessments = instituteId ? instituteAssessments : platformAssessments;
 
   // Filter out self from parent options
   const parentOptions = useMemo(
@@ -86,20 +93,15 @@ export function AssessmentCreateEditForm({ currentAssessment, instituteId }) {
     [assessments, currentAssessment?.id]
   );
 
-  // Track original level IRIs to detect removals
-  const originalLevelIris = useRef(
-    (currentAssessment?.levels || []).map((l) => getLevelIri(l)).filter(Boolean)
-  );
-
   const defaultValues = useMemo(
     () => ({
-      label: currentAssessment?.label || 'Test Français Professionnel',
-      ref: currentAssessment?.ref || 'CFP-2026',
+      label: currentAssessment?.label || '',
+      ref: currentAssessment?.ref || '',
       isInternal: currentAssessment?.internal ?? (instituteId ? false : true),
       parent: getParentIri(currentAssessment),
       levels: mapLevelsToFormValues(currentAssessment?.levels),
     }),
-    [currentAssessment]
+    [currentAssessment, instituteId]
   );
 
   const methods = useForm({
@@ -192,43 +194,49 @@ export function AssessmentCreateEditForm({ currentAssessment, instituteId }) {
       if (isEdit) {
         assessmentIri = `${endpoints.assessment.details}/${currentAssessment.id}`;
 
-        // Separate unchanged levels (keep IRI) from modified/new ones
-        const unchangedLevelIris = [];
-        const levelsToRecreate = [];
+        // Les niveaux existants gardent leur identifiant (épreuves, questions et sessions y sont
+        // rattachées) : modification sur place, jamais de recréation.
+        const keptLevelIris = [];
+        const levelsToUpdate = [];
         const levelsToCreate = [];
 
         for (const level of data.levels || []) {
           if (!level.iri) {
-            // New level
             levelsToCreate.push(level);
           } else {
-            // Existing level — check if modified
+            keptLevelIris.push(level.iri);
             const original = (currentAssessment?.levels || []).find(
-              (l) => (l['@id'] || `/api/levels/${l.id}`) === level.iri
+              (l) => getLevelIri(l) === level.iri
             );
             const changed =
-              original &&
-              (original.label !== level.label ||
-                original.ref !== level.ref ||
-                (original.description || '') !== (level.description || ''));
-
-            if (changed) {
-              levelsToRecreate.push(level);
-            } else {
-              unchangedLevelIris.push(level.iri);
-            }
+              !original ||
+              original.label !== level.label ||
+              original.ref !== level.ref ||
+              (original.description || '') !== (level.description || '');
+            if (changed) levelsToUpdate.push(level);
           }
         }
 
-        // Step 1: PATCH assessment with only unchanged level IRIs (this dissociates removed + to-be-recreated levels)
-        assessmentPayload.levels = unchangedLevelIris;
+        // 1. Test + niveaux conservés (l'API refuse de retirer un niveau encore utilisé)
+        assessmentPayload.levels = keptLevelIris;
 
         await axios.patch(assessmentIri, assessmentPayload, {
           headers: { 'Content-Type': 'application/merge-patch+json' },
         });
 
-        // Step 2: Create new + modified levels via sub-resource endpoint
-        for (const level of [...levelsToRecreate, ...levelsToCreate]) {
+        // 2. Niveaux modifiés : PATCH du niveau existant
+        for (const level of levelsToUpdate) {
+           
+          await axios.patch(
+            level.iri,
+            { label: level.label, ref: level.ref, description: level.description || '' },
+            { headers: { 'Content-Type': 'application/merge-patch+json' } }
+          );
+        }
+
+        // 3. Nouveaux niveaux
+        for (const level of levelsToCreate) {
+           
           await axios.post(`${assessmentIri}/levels`, {
             label: level.label,
             ref: level.ref,
@@ -250,33 +258,38 @@ export function AssessmentCreateEditForm({ currentAssessment, instituteId }) {
           res = await axios.post(endpoints.assessment.list, assessmentPayload);
         }
 
-        assessmentIri = res.data?.['@id'] || `${endpoints.assessment.details}/${res.data?.id}`;
+        const createdId = res.data?.id;
+        assessmentIri = res.data?.['@id'] || `${endpoints.assessment.details}/${createdId}`;
 
         // ------ Step 2: Create levels via sub-resource endpoint ------
 
-        for (const level of data.levels || []) {
-          await axios.post(`${assessmentIri}/levels`, {
-            label: level.label,
-            ref: level.ref,
-            description: level.description || '',
-          });
+        try {
+          for (const level of data.levels || []) {
+             
+            await axios.post(`${assessmentIri}/levels`, {
+              label: level.label,
+              ref: level.ref,
+              description: level.description || '',
+            });
+          }
+        } catch (levelError) {
+          // Le test existe déjà : on bascule sur son édition (pas de doublon à la nouvelle soumission)
+          await invalidateAssessmentCaches();
+          toast.error(
+            `Le test a été créé, mais certains niveaux n'ont pas pu être enregistrés : ${getErrorMessage(levelError)}`
+          );
+          router.push(
+            instituteId
+              ? paths.dashboard.espaceInstitut.assessmentEdit(createdId)
+              : paths.dashboard.assessment.edit(createdId)
+          );
+          return;
         }
 
         toast.success(t('create_success'));
       }
 
-      // Clear caches so SWR refetches on next mount
-      await mutate(endpoints.assessment.list, undefined, { revalidate: false });
-      if (instituteId) {
-        await mutate(`/api/institutes/${instituteId}/assessments`, undefined, {
-          revalidate: false,
-        });
-      }
-      if (isEdit) {
-        await mutate(`${endpoints.assessment.details}/${currentAssessment.id}`, undefined, {
-          revalidate: false,
-        });
-      }
+      await invalidateAssessmentCaches();
 
       const redirectPath = instituteId
         ? paths.dashboard.espaceInstitut.assessments
@@ -285,11 +298,25 @@ export function AssessmentCreateEditForm({ currentAssessment, instituteId }) {
       router.push(redirectPath);
     } catch (error) {
       console.error(error);
-      toast.error(
-        error?.message || (isEdit ? t('edit_error') : t('create_error'))
-      );
+      toast.error(getErrorMessage(error, isEdit ? t('edit_error') : t('create_error')));
     }
   });
+
+  // Vide les caches SWR concernés (listes et détail) pour un rechargement au prochain affichage
+  async function invalidateAssessmentCaches() {
+    await mutate(endpoints.assessment.list, undefined, { revalidate: false });
+    await mutate(ALL_ASSESSMENTS_KEY, undefined, { revalidate: false });
+    if (instituteId) {
+      await mutate(`/api/institutes/${instituteId}/assessments`, undefined, {
+        revalidate: false,
+      });
+    }
+    if (isEdit) {
+      await mutate(`${endpoints.assessment.details}/${currentAssessment.id}`, undefined, {
+        revalidate: false,
+      });
+    }
+  }
 
   // ------ Render ------
 

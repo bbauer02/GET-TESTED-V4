@@ -1,5 +1,6 @@
 'use client';
 
+import { mutate } from 'swr';
 import { useState } from 'react';
 
 import Box from '@mui/material/Box';
@@ -24,13 +25,14 @@ import DialogContent from '@mui/material/DialogContent';
 import { fDateTime } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
 
+import { endpoints } from 'src/lib/axios';
 import { useTranslate } from 'src/locales';
 import {
   failPayment,
   issueInvoice,
   refundPayment,
   completePayment,
-  createInvoicePayment,
+  recordInvoicePayment,
 } from 'src/actions/invoice';
 
 import { Label } from 'src/components/label';
@@ -59,7 +61,7 @@ const round2 = (value) => Math.round(value * 100) / 100;
 /**
  * Actions de gestion d'une facture selon son statut (logique portée par l'API) :
  * - DRAFT : émission (PATCH /invoices/{id}/issue)
- * - ISSUED : enregistrement d'un paiement (POST /invoices/{id}/payments puis /payments/{id}/complete)
+ * - ISSUED : enregistrement d'un paiement encaissé (POST /invoices/{id}/payments?complete=1, en un appel)
  * - paiements PENDING : confirmer / marquer en échec ; COMPLETED : rembourser (avoir)
  */
 export function InvoiceManagementActions({ invoice, onUpdated, sx }) {
@@ -93,6 +95,15 @@ export function InvoiceManagementActions({ invoice, onUpdated, sx }) {
       await action();
       toast.success(successMessage);
       await onUpdated?.();
+      // Indicateurs et listes de factures du back-office
+      mutate(endpoints.admin.stats);
+      mutate(
+        (key) =>
+          (typeof key === 'string' && key.startsWith(endpoints.invoice.list)) ||
+          (Array.isArray(key) &&
+            typeof key[0] === 'string' &&
+            key[0].startsWith(endpoints.invoice.list))
+      );
       return true;
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -111,8 +122,9 @@ export function InvoiceManagementActions({ invoice, onUpdated, sx }) {
       fail: () => failPayment(payment.id),
       refund: () => refundPayment(payment.id),
     };
-    await run(actions[kind], t(`action_${kind}_success`));
-    setConfirm(null);
+    // Le dialogue reste ouvert en cas d'erreur
+    const ok = await run(actions[kind], t(`action_${kind}_success`));
+    if (ok) setConfirm(null);
   };
 
   const handleOpenPayment = () => {
@@ -122,18 +134,16 @@ export function InvoiceManagementActions({ invoice, onUpdated, sx }) {
   };
 
   const amountValue = Number(String(paymentAmount).replace(',', '.'));
-  const amountValid = Number.isFinite(amountValue) && amountValue > 0;
+  const amountTooHigh = Number.isFinite(amountValue) && round2(amountValue) > remaining;
+  const amountValid = Number.isFinite(amountValue) && amountValue > 0 && !amountTooHigh;
 
   const handleRecordPayment = async () => {
     if (!amountValid) return;
-    // Paiement reçu hors Stripe : création puis confirmation immédiate
-    const ok = await run(async () => {
-      const created = await createInvoicePayment(invoice.id, {
-        amount: round2(amountValue),
-        paymentMethod,
-      });
-      await completePayment(created.id);
-    }, t('action_payment_success'));
+    // Paiement reçu : enregistré et confirmé en une seule opération (pas de paiement orphelin)
+    const ok = await run(
+      () => recordInvoicePayment(invoice.id, { amount: round2(amountValue), paymentMethod }),
+      t('action_payment_success')
+    );
     if (ok) setPaymentOpen(false);
   };
 
@@ -189,7 +199,15 @@ export function InvoiceManagementActions({ invoice, onUpdated, sx }) {
             value={paymentAmount}
             onChange={(event) => setPaymentAmount(event.target.value)}
             error={paymentAmount !== '' && !amountValid}
-            slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+            helperText={
+              amountTooHigh
+                ? t('payment_amount_too_high', {
+                    remaining: fCurrency(remaining),
+                    interpolation: { escapeValue: false },
+                  })
+                : undefined
+            }
+            slotProps={{ htmlInput: { min: 0, max: remaining, step: '0.01' } }}
           />
           <TextField
             select

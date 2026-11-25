@@ -11,9 +11,9 @@ export const schemaUtils = {
   phoneNumber: (props) =>
     z
       .string()
-      .min(1, { error: props?.error?.required ?? 'Phone number is required!' })
+      .min(1, { error: props?.error?.required ?? 'Le numéro de téléphone est requis.' })
       .refine((val) => props?.isValid?.(val), {
-        error: props?.error?.invalid ?? 'Invalid phone number!',
+        error: props?.error?.invalid ?? 'Numéro de téléphone invalide.',
       }),
 
   /**
@@ -24,8 +24,8 @@ export const schemaUtils = {
     z.email({
       error: ({ input, code }) =>
         input && code.startsWith('invalid')
-          ? (props?.error?.invalid ?? 'Email must be a valid email address!')
-          : (props?.error?.required ?? 'Email is required!'),
+          ? (props?.error?.invalid ?? 'Saisissez une adresse email valide.')
+          : (props?.error?.required ?? "L'adresse email est requise."),
     }),
 
   /**
@@ -41,7 +41,7 @@ export const schemaUtils = {
         if (value === null || value === '') {
           ctx.issues.push({
             code: 'custom',
-            message: props?.error?.required ?? 'Date is required!',
+            message: props?.error?.required ?? 'La date est requise.',
             input: value,
           });
           return;
@@ -50,7 +50,7 @@ export const schemaUtils = {
         if (!dayjs(value).isValid()) {
           ctx.issues.push({
             code: 'custom',
-            message: props?.error?.invalid ?? 'Invalid date!',
+            message: props?.error?.invalid ?? 'Date invalide.',
             input: value,
           });
         }
@@ -67,7 +67,7 @@ export const schemaUtils = {
         const cleanedValue = val.trim();
         return cleanedValue !== '' && cleanedValue !== '<p></p>';
       },
-      { error: props?.error ?? 'Content is required!' }
+      { error: props?.error ?? 'Le contenu est requis.' }
     ),
 
   /**
@@ -76,7 +76,7 @@ export const schemaUtils = {
    */
   nullableInput: (schema, options) =>
     schema.nullable().refine((val) => val !== null && val !== undefined, {
-      error: options?.error ?? 'Field is required!',
+      error: options?.error ?? 'Ce champ est requis.',
     }),
 
   /**
@@ -85,7 +85,7 @@ export const schemaUtils = {
    */
   boolean: (props) =>
     z.boolean().refine((val) => val === true, {
-      error: props?.error ?? 'Field is required!',
+      error: props?.error ?? 'Ce champ est requis.',
     }),
 
   /**
@@ -114,7 +114,7 @@ export const schemaUtils = {
         if (!value || (typeof value === 'string' && !value.length)) {
           ctx.issues.push({
             code: 'custom',
-            message: props?.error ?? 'File is required!',
+            message: props?.error ?? 'Le fichier est requis.',
             input: value,
           });
         }
@@ -126,7 +126,7 @@ export const schemaUtils = {
   files: (props) =>
     z
       .array(z.union([z.string(), z.file()]))
-      .min(1, { error: props?.error ?? 'Files is required!' }),
+      .min(1, { error: props?.error ?? 'Au moins un fichier est requis.' }),
 };
 
 // ----------------------------------------------------------------------

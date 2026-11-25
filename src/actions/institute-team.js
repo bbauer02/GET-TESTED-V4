@@ -35,7 +35,7 @@ export function getMembershipStatus(membership) {
  */
 export function isAlreadyMemberError(error) {
   const message = error?.message || '';
-  return /409|d[ée]j[àa] membre|already (a )?member|conflict/i.test(message);
+  return error?.status === 409 || /409|d[ée]j[àa] membre|already (a )?member|conflict/i.test(message);
 }
 
 function revalidateMembers(instituteId) {

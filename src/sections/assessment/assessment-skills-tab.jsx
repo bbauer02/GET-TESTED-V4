@@ -17,10 +17,14 @@ import Autocomplete from '@mui/material/Autocomplete';
 
 import axios from 'src/lib/axios';
 import { useTranslate } from 'src/locales';
+import { fetchAllMembers } from 'src/actions/skill';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
+import { ConfirmDialog } from 'src/components/custom-dialog';
+
+import { getErrorMessage } from 'src/auth/utils/error-message';
 
 // ----------------------------------------------------------------------
 
@@ -72,20 +76,27 @@ export function AssessmentSkillsTab({ assessmentId, canEdit }) {
   const [selectedRootIri, setSelectedRootIri] = useState(null);
   const [selectedSubIri, setSelectedSubIri] = useState(null);
 
-  // Fetch skills
+  // Suppression : compétence en attente de confirmation
+  const [skillToDelete, setSkillToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Fetch skills (toutes les pages : l'API pagine par 30)
   const fetchSkills = useCallback(() => {
     if (!assessmentId) return;
 
     setSkillsLoading(true);
-    axios
-      .get(`${assessmentIri}/skills`)
-      .then(async (res) => {
-        const data = res.data;
-        const items = data?.['hydra:member'] ?? data?.member ?? (Array.isArray(data) ? data : []);
+    fetchAllMembers(`${assessmentIri}/skills`)
+      .then(async (items) => {
+        const byIri = {};
+        items.forEach((s) => {
+          byIri[getSkillIri(s)] = s;
+        });
 
+        // Parent sous forme d'IRI : résolu dans la liste, sinon chargé à part
         const resolved = await Promise.all(
           items.map(async (s) => {
             if (s.parent && typeof s.parent === 'string') {
+              if (byIri[s.parent]) return { ...s, parent: byIri[s.parent] };
               try {
                 const parentRes = await axios.get(s.parent);
                 return { ...s, parent: parentRes.data };
@@ -133,20 +144,26 @@ export function AssessmentSkillsTab({ assessmentId, canEdit }) {
       setShowForm(false);
       fetchSkills();
     } catch (error) {
-      toast.error(error?.message || t('skills_create_error'));
+      toast.error(getErrorMessage(error, t('skills_create_error')));
     } finally {
       setCreating(false);
     }
   };
 
-  // Delete skill
-  const handleDelete = async (skillId) => {
+  // Delete skill (après confirmation) : l'API refuse si la compétence a des enfants ou est utilisée
+  const handleDelete = async () => {
+    if (!skillToDelete) return;
+    const skillId = skillToDelete.id || getSkillIri(skillToDelete).split('/').pop();
+    setDeleting(true);
     try {
       await axios.delete(`/api/skills/${skillId}`);
       toast.success(t('skills_delete_success'));
+      setSkillToDelete(null);
       fetchSkills();
     } catch (error) {
-      toast.error(error?.message || t('skills_delete_error'));
+      toast.error(getErrorMessage(error, t('skills_delete_error')));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -245,7 +262,7 @@ export function AssessmentSkillsTab({ assessmentId, canEdit }) {
                         size="small"
                         color="error"
                         sx={{ mr: 0.5 }}
-                        onClick={() => handleDelete(skill.id || iri.split('/').pop())}
+                        onClick={() => setSkillToDelete(skill)}
                       >
                         <Iconify icon="solar:trash-bin-trash-bold" width={16} />
                       </IconButton>
@@ -387,6 +404,28 @@ export function AssessmentSkillsTab({ assessmentId, canEdit }) {
           })}
         </Box>
       )}
+
+      <ConfirmDialog
+        open={!!skillToDelete}
+        onClose={() => (deleting ? null : setSkillToDelete(null))}
+        title={t('skills_delete_confirm_title')}
+        content={
+          skillToDelete?.children?.length
+            ? t('skills_delete_confirm_has_children', { label: skillToDelete?.label })
+            : t('skills_delete_confirm_content', { label: skillToDelete?.label })
+        }
+        action={
+          <LoadingButton
+            variant="contained"
+            color="error"
+            loading={deleting}
+            disabled={!!skillToDelete?.children?.length}
+            onClick={handleDelete}
+          >
+            {t('skills_delete_tooltip')}
+          </LoadingButton>
+        }
+      />
     </Card>
   );
 }

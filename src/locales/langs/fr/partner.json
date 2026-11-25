@@ -51,5 +51,7 @@
   "validation_passwords_mismatch": "Les mots de passe ne correspondent pas",
   "account_fix_errors": "Corrigez les informations de votre compte.",
   "institute_creation_error_account_ok": "Votre compte a été créé mais l'institut n'a pas pu l'être. Vérifiez les informations puis réessayez.",
-  "connected_as": "Vous êtes connecté en tant que {{name}} : l'institut sera rattaché à votre compte et vous en serez l'administrateur."
+  "connected_as": "Vous êtes connecté en tant que {{name}} : l'institut sera rattaché à votre compte et vous en serez l'administrateur.",
+  "platform_admin_notice": "Vous êtes administrateur de la plateforme : créez l'institut depuis le back-office. Il sera actif immédiatement, sans validation.",
+  "platform_admin_create": "Créer un institut"
 }

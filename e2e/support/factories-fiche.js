@@ -191,6 +191,7 @@ export function makeInvoice({
   status = 'ISSUED',
   totalTTC = 120,
   businessType = 'ENROLLMENT',
+  invoiceType = 'INVOICE',
   daysAgo = 1,
 } = {}) {
   invoiceCounter += 1;
@@ -200,6 +201,7 @@ export function makeInvoice({
     id,
     invoiceNumber: `FAC-2026-${String(invoiceCounter).padStart(4, '0')}`,
     invoiceDate: daysFromNow(-daysAgo),
+    invoiceType,
     businessType,
     status,
     totalHT: Math.round((totalTTC / 1.2) * 100) / 100,
@@ -208,7 +210,10 @@ export function makeInvoice({
   };
 }
 
-/** Factures : 3 payées (390 €), 2 émises + 1 brouillon en attente (300 €), 1 commission exclue. */
+/**
+ * Factures : 3 payées (390 €), 2 émises en attente (250 €), 1 brouillon (pas encore dû),
+ * 1 annulée, 1 commission exclue.
+ */
 export function makeDashboardInvoices() {
   return [
     makeInvoice({ status: 'PAID', totalTTC: 150, daysAgo: 20 }),

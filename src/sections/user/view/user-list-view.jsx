@@ -44,7 +44,12 @@ import { Scrollbar } from 'src/components/scrollbar';
 import { LoadErrorContent } from 'src/components/load-error';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
-import { useTable, TableNoData, TableHeadCustom, TablePaginationCustom } from 'src/components/table';
+import {
+  useTable,
+  TableNoData,
+  TableHeadCustom,
+  TablePaginationCustom,
+} from 'src/components/table';
 
 import { useAuthContext } from 'src/auth/hooks';
 import { getErrorMessage } from 'src/auth/utils';
@@ -74,7 +79,9 @@ const INACTIVE_FILTER = { isActive: 'false' };
 function phoneCountry(user) {
   if (!user.phoneCountryCode) return '';
   try {
-    const fullNumber = user.phone?.startsWith('+') ? user.phone : `${user.phoneCountryCode}${user.phone || ''}`;
+    const fullNumber = user.phone?.startsWith('+')
+      ? user.phone
+      : `${user.phoneCountryCode}${user.phone || ''}`;
     return parsePhoneNumber(fullNumber)?.country || '';
   } catch {
     return '';
@@ -127,7 +134,13 @@ export function UserListView() {
     [debouncedSearch, roleFilter, currentTab]
   );
 
-  const { items: users, totalItems, loading, error, mutate } = usePaginatedCollection(endpoints.user.list, {
+  const {
+    items: users,
+    totalItems,
+    loading,
+    error,
+    mutate,
+  } = usePaginatedCollection(endpoints.user.list, {
     page: table.page,
     rowsPerPage: table.rowsPerPage,
     orderBy: SORT_FIELDS[table.orderBy],
@@ -136,11 +149,14 @@ export function UserListView() {
   });
 
   // Compteurs des onglets : une requête légère par onglet (totalItems seulement)
-  const { totalItems: countAll } = usePaginatedCollection(endpoints.user.list, COUNT_OPTIONS);
-  const { totalItems: countVerified } = usePaginatedCollection(endpoints.user.list, {
-    ...COUNT_OPTIONS,
-    filters: VERIFIED_FILTER,
-  });
+  const { totalItems: countAll, mutate: mutateCountAll } = usePaginatedCollection(
+    endpoints.user.list,
+    COUNT_OPTIONS
+  );
+  const { totalItems: countVerified, mutate: mutateCountVerified } = usePaginatedCollection(
+    endpoints.user.list,
+    { ...COUNT_OPTIONS, filters: VERIFIED_FILTER }
+  );
   const { totalItems: countActive, mutate: mutateCountActive } = usePaginatedCollection(
     endpoints.user.list,
     { ...COUNT_OPTIONS, filters: ACTIVE_FILTER }
@@ -156,6 +172,14 @@ export function UserListView() {
     inactive: countInactive,
   };
 
+  const refreshAll = useCallback(() => {
+    mutate();
+    mutateCountAll();
+    mutateCountVerified();
+    mutateCountActive();
+    mutateCountInactive();
+  }, [mutate, mutateCountAll, mutateCountVerified, mutateCountActive, mutateCountInactive]);
+
   const handleConfirmToggle = useCallback(async () => {
     if (!toggleUser) return;
     const activate = !toggleUser.active;
@@ -163,16 +187,14 @@ export function UserListView() {
     try {
       await setUserActive(toggleUser.id, activate);
       toast.success(activate ? t('activate_success') : t('deactivate_success'));
-      mutate();
-      mutateCountActive();
-      mutateCountInactive();
+      refreshAll();
     } catch (toggleError) {
       toast.error(getErrorMessage(toggleError));
     } finally {
       setToggling(false);
       setToggleUser(null);
     }
-  }, [toggleUser, mutate, mutateCountActive, mutateCountInactive, t]);
+  }, [toggleUser, refreshAll, t]);
 
   const { onResetPage } = table;
 
@@ -192,10 +214,8 @@ export function UserListView() {
   const handleCloseQuickEdit = useCallback(() => {
     setQuickEditOpen(false);
     setSelectedUser(null);
-    mutate();
-    mutateCountActive();
-    mutateCountInactive();
-  }, [mutate, mutateCountActive, mutateCountInactive]);
+    refreshAll();
+  }, [refreshAll]);
 
   const renderTable = () => {
     if (error) {
@@ -206,7 +226,7 @@ export function UserListView() {
       <>
         <Box sx={{ position: 'relative' }}>
           <Scrollbar>
-            <Table size="medium" sx={{ minWidth: 720 }}>
+            <Table size={table.dense ? 'small' : 'medium'} sx={{ minWidth: 720 }}>
               <TableHeadCustom
                 order={table.order}
                 orderBy={table.orderBy}
@@ -269,7 +289,9 @@ export function UserListView() {
                             >
                               <Iconify
                                 icon={
-                                  user.active ? 'solar:forbidden-circle-bold' : 'solar:check-circle-bold'
+                                  user.active
+                                    ? 'solar:forbidden-circle-bold'
+                                    : 'solar:check-circle-bold'
                                 }
                               />
                             </IconButton>
@@ -311,7 +333,7 @@ export function UserListView() {
         heading={t('heading')}
         links={[
           { name: t('dashboard'), href: paths.dashboard.root },
-          { name: t('heading'), href: paths.dashboard.user.root },
+          { name: t('heading'), href: paths.dashboard.user.list },
           { name: t('breadcrumb_list') },
         ]}
         action={
@@ -400,7 +422,11 @@ export function UserListView() {
         {renderTable()}
       </Card>
 
-      <UserQuickEditForm currentUser={selectedUser} open={quickEditOpen} onClose={handleCloseQuickEdit} />
+      <UserQuickEditForm
+        currentUser={selectedUser}
+        open={quickEditOpen}
+        onClose={handleCloseQuickEdit}
+      />
 
       <ConfirmDialog
         open={!!toggleUser}

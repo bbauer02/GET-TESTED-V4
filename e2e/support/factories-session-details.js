@@ -2,7 +2,17 @@
 // session:read / session:read:enrollments / enrollment:read) et « mini-backend » simulé,
 // avec état modifiable, pour les écrans /dashboard/espace-institut/sessions/[id](/results).
 
+import { iso, inDays } from './dates';
 import { USER_ID, INSTITUTE_ID, json, mockApi, collection } from './api-mock';
+
+// Calendrier de la session par défaut, relatif au jour d'exécution (heure de Paris) :
+// date limite d'inscription dans 7 jours, session dans 20 à 21 jours, épreuves le premier jour.
+export const SESSION_DATES = {
+  limitDateSubscribe: inDays(7, 23, 59),
+  start: inDays(20, 9, 0),
+  end: inDays(21, 17, 30),
+  examStart: inDays(20, 10, 0),
+};
 
 export const SESSION_ID = 'e2e-detail-session';
 export const DETAIL_URL = `/dashboard/espace-institut/sessions/${SESSION_ID}`;
@@ -152,7 +162,7 @@ export function makeScheduledExam(key, overrides = {}) {
   return {
     '@id': `/api/scheduled-exams/${id}`,
     id,
-    startDate: '2026-11-14T10:00:00+01:00',
+    startDate: iso(SESSION_DATES.examStart),
     room: 'A101',
     address: INSTITUTE_ADDRESS,
     examCenter: null,
@@ -240,9 +250,9 @@ export function makeEnrollment({
 /** Session détaillée (GET /api/sessions/{id}). Par défaut : ouverte, épreuves obligatoires planifiées, 2 inscrits. */
 export function makeDetailSession({
   status = 'OPEN',
-  start = '2026-11-14T09:00:00+01:00',
-  end = '2026-11-15T17:30:00+01:00',
-  limitDateSubscribe = '2026-11-01T23:59:00+01:00',
+  start = iso(SESSION_DATES.start),
+  end = iso(SESSION_DATES.end),
+  limitDateSubscribe = iso(SESSION_DATES.limitDateSubscribe),
   placesAvailable = 20,
   autoLocked = false,
   scheduledExams = [makeScheduledExam('co'), makeScheduledExam('ce')],
@@ -259,7 +269,7 @@ export function makeDetailSession({
     placesAvailable,
     status,
     autoLocked,
-    lockedAutomaticallyAt: autoLocked ? '2026-11-02T00:00:00+01:00' : null,
+    lockedAutomaticallyAt: autoLocked ? iso(inDays(-1, 0, 0)) : null,
     assessment,
     level,
     institute: INSTITUTE,
@@ -294,9 +304,9 @@ export function makeListedSession({
     '@id': `/api/sessions/${id}`,
     id,
     status,
-    start: '2026-12-05T09:00:00+01:00',
-    end: '2026-12-05T17:00:00+01:00',
-    limitDateSubscribe: '2026-11-25T23:59:00+01:00',
+    start: iso(inDays(40, 9, 0)),
+    end: iso(inDays(40, 17, 0)),
+    limitDateSubscribe: iso(inDays(30, 23, 59)),
     placesAvailable,
     enrollmentsCount,
     assessment,

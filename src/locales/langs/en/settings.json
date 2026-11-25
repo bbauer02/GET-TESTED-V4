@@ -1,0 +1,22 @@
+{
+  "title": "Settings",
+  "reset_all": "Reset all",
+  "close": "Close",
+  "fullscreen": "Fullscreen",
+  "exit_fullscreen": "Exit fullscreen",
+  "mode": "Dark mode",
+  "system": "System",
+  "contrast": "Contrast",
+  "compact": "Compact",
+  "compact_tooltip": "Dashboard only, on large screens (over 1600px)",
+  "nav": "Nav",
+  "nav_tooltip": "Dashboard only",
+  "layout": "Layout",
+  "color": "Color",
+  "integrate": "Integrate",
+  "apparent": "Apparent",
+  "font": "Font",
+  "family": "Family",
+  "size": "Size",
+  "font_size": "Change font size"
+}

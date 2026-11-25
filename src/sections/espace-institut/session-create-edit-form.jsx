@@ -42,6 +42,9 @@ function getLevelIri(level) {
 
 const isFilled = (val) => val !== null && val !== undefined && val !== '';
 
+// Comparaison des dates à la minute près (le sélecteur n'affiche pas les secondes)
+const toMinute = (val) => dayjs(val).startOf('minute');
+
 // ----------------------------------------------------------------------
 
 export function SessionCreateEditForm({ currentSession, instituteId }) {
@@ -67,7 +70,7 @@ export function SessionCreateEditForm({ currentSession, instituteId }) {
           limitDateSubscribe: z.any().refine(isFilled, { message: t('form_limit_date_required') }),
           placesAvailable: z.any().nullable(),
         })
-        .refine((data) => !data.start || !data.end || new Date(data.end) > new Date(data.start), {
+        .refine((data) => !data.start || !data.end || toMinute(data.end).isAfter(toMinute(data.start)), {
           message: t('form_end_after_start'),
           path: ['end'],
         })
@@ -75,7 +78,7 @@ export function SessionCreateEditForm({ currentSession, instituteId }) {
           (data) =>
             !data.limitDateSubscribe ||
             !data.start ||
-            new Date(data.limitDateSubscribe) < new Date(data.start),
+            toMinute(data.limitDateSubscribe).isBefore(toMinute(data.start)),
           { message: t('form_limit_before_start'), path: ['limitDateSubscribe'] }
         )
         .refine(

@@ -18,6 +18,7 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
 import axiosInstance from 'src/lib/axios';
+import { useTranslate } from 'src/locales';
 
 import { Iconify } from 'src/components/iconify';
 import { LoadingScreen } from 'src/components/loading-screen';
@@ -27,6 +28,7 @@ import { LoadingScreen } from 'src/components/loading-screen';
 export function ExamResultsView({ enrollmentExamId }) {
   const router = useRouter();
   const theme = useTheme();
+  const { t } = useTranslate('exam_session');
 
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -52,7 +54,7 @@ export function ExamResultsView({ enrollmentExamId }) {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err.message || 'Impossible de charger les résultats.');
+          setError(err.message || t('results_load_error'));
           setLoading(false);
         }
       }
@@ -60,6 +62,7 @@ export function ExamResultsView({ enrollmentExamId }) {
 
     loadResults();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enrollmentExamId]);
 
   // Résultat de la fin d'épreuve (détail par compétence), conservé juste après la soumission
@@ -93,12 +96,12 @@ export function ExamResultsView({ enrollmentExamId }) {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', gap: 2, p: 3 }}>
         <Iconify icon="solar:danger-triangle-bold" width={64} sx={{ color: 'error.main' }} />
-        <Typography variant="h5">Erreur</Typography>
+        <Typography variant="h5">{t('error_title')}</Typography>
         <Typography variant="body1" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 400 }}>
           {error}
         </Typography>
         <Button variant="contained" onClick={() => router.push(paths.dashboard.root)}>
-          Retour au tableau de bord
+          {t('back_dashboard')}
         </Button>
       </Box>
     );
@@ -116,7 +119,7 @@ export function ExamResultsView({ enrollmentExamId }) {
         </Box>
 
         <Chip
-          label={passed ? 'RÉUSSI' : 'NON RÉUSSI'}
+          label={passed ? t('passed') : t('failed')}
           color={passed ? 'success' : 'error'}
           size="medium"
           sx={{ mb: 2, fontSize: '1rem', fontWeight: 'bold', px: 2, py: 0.5 }}
@@ -156,7 +159,7 @@ export function ExamResultsView({ enrollmentExamId }) {
 
   const renderSkillBreakdown = skillBreakdown.length > 0 && (
     <Card>
-      <CardHeader title="Détail par compétence" />
+      <CardHeader title={t('skills_title')} />
       <CardContent>
         <Stack spacing={2}>
           {skillBreakdown.map((skill, index) => {
@@ -168,7 +171,7 @@ export function ExamResultsView({ enrollmentExamId }) {
               <Box key={skill.id || skill.name || index}>
                 <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
                   <Typography variant="body2" fontWeight="bold">
-                    {skill.name || skill.label || `Compétence ${index + 1}`}
+                    {skill.name || skill.label || t('skill_fallback', { index: index + 1 })}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {skillScore} / {skillMax} ({skillPct}%)
@@ -191,38 +194,41 @@ export function ExamResultsView({ enrollmentExamId }) {
   // Masqué si les statistiques ne sont plus disponibles (ex. résultat consulté plus tard)
   const renderStats = results?.totalQuestions != null && (
     <Card>
-      <CardHeader title="Statistiques" />
+      <CardHeader title={t('stats_title')} />
       <CardContent>
         <Stack spacing={2} divider={<Divider />}>
           {results?.totalQuestions != null && (
             <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2" color="text.secondary">Nombre de questions</Typography>
+              <Typography variant="body2" color="text.secondary">{t('stats_total')}</Typography>
               <Typography variant="body2" fontWeight="bold">{results.totalQuestions}</Typography>
             </Stack>
           )}
           {results?.answeredQuestions != null && (
             <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2" color="text.secondary">Questions répondues</Typography>
+              <Typography variant="body2" color="text.secondary">{t('stats_answered')}</Typography>
               <Typography variant="body2" fontWeight="bold">{results.answeredQuestions}</Typography>
             </Stack>
           )}
           {results?.correctAnswers != null && (
             <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2" color="text.secondary">Réponses correctes</Typography>
+              <Typography variant="body2" color="text.secondary">{t('stats_correct')}</Typography>
               <Typography variant="body2" fontWeight="bold" color="success.main">{results.correctAnswers}</Typography>
             </Stack>
           )}
           {results?.wrongAnswers != null && (
             <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2" color="text.secondary">Réponses incorrectes</Typography>
+              <Typography variant="body2" color="text.secondary">{t('stats_wrong')}</Typography>
               <Typography variant="body2" fontWeight="bold" color="error.main">{results.wrongAnswers}</Typography>
             </Stack>
           )}
           {results?.totalDurationSeconds != null && (
             <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2" color="text.secondary">Durée totale</Typography>
+              <Typography variant="body2" color="text.secondary">{t('stats_duration')}</Typography>
               <Typography variant="body2" fontWeight="bold">
-                {Math.floor(results.totalDurationSeconds / 60)} min {results.totalDurationSeconds % 60} s
+                {t('duration_value', {
+                  minutes: Math.floor(results.totalDurationSeconds / 60),
+                  seconds: results.totalDurationSeconds % 60,
+                })}
               </Typography>
             </Stack>
           )}
@@ -247,7 +253,7 @@ export function ExamResultsView({ enrollmentExamId }) {
       >
         <Stack direction="row" alignItems="center" spacing={1}>
           <Iconify icon="solar:chart-bold" width={28} sx={{ color: 'primary.main' }} />
-          <Typography variant="h6">Résultats de l&apos;examen</Typography>
+          <Typography variant="h6">{t('results_title')}</Typography>
         </Stack>
 
         <Button
@@ -255,7 +261,7 @@ export function ExamResultsView({ enrollmentExamId }) {
           startIcon={<Iconify icon="solar:arrow-left-line-duotone" />}
           onClick={() => router.push(paths.dashboard.mesInscriptions.root)}
         >
-          Mes inscriptions
+          {t('my_enrollments')}
         </Button>
       </Box>
 
@@ -273,7 +279,7 @@ export function ExamResultsView({ enrollmentExamId }) {
               startIcon={<Iconify icon="solar:home-2-bold" />}
               onClick={() => router.push(paths.dashboard.root)}
             >
-              Retour au tableau de bord
+              {t('back_dashboard')}
             </Button>
           </Box>
         </Stack>

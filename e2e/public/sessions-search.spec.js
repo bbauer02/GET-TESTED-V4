@@ -250,7 +250,8 @@ test.describe('Recherche de sessions (public)', () => {
     await openSearch(page, {
       sessions: [makePublicSession({ placesAvailable: 20, enrollmentsCount: 19 })],
     });
-    await expect(cards(page).first()).toContainText(/\b1 place restante\b/);
+    // Élément exact : dans le texte de la carte, la date (« … 2026 ») précède immédiatement « 1 place »
+    await expect(cards(page).first().getByText('1 place restante', { exact: true })).toBeVisible();
   });
 
   test('pc-sessions-search-10 · Session complète : « Complet » et bouton désactivé', async ({

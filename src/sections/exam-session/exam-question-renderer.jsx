@@ -1,5 +1,9 @@
 'use client';
 
+import Typography from '@mui/material/Typography';
+
+import { useTranslate } from 'src/locales';
+
 import { ExamQuestionMcq } from './exam-question-mcq';
 import { ExamQuestionOrdering } from './exam-question-ordering';
 import { ExamQuestionMatching } from './exam-question-matching';
@@ -19,6 +23,8 @@ const QUESTION_COMPONENTS = {
 // ----------------------------------------------------------------------
 
 export function ExamQuestionRenderer({ question, answer, onAnswer }) {
+  const { t } = useTranslate('exam_session');
+
   if (!question) return null;
 
   const type = (question.type || '').toLowerCase();
@@ -26,11 +32,19 @@ export function ExamQuestionRenderer({ question, answer, onAnswer }) {
 
   if (!Component) {
     return (
-      <div>
-        Type de question non supporté : <strong>{question.type}</strong>
-      </div>
+      <Typography variant="body2" color="error.main">
+        {t('unsupported_type', { type: question.type })}
+      </Typography>
     );
   }
 
-  return <Component question={question} answer={answer} onAnswer={onAnswer} />;
+  // key : chaque question repart d'un état neuf (sinon la remise en ordre reprend l'état de la question précédente)
+  return (
+    <Component
+      key={question.subjectQuestionId || question.questionId || question.id}
+      question={question}
+      answer={answer}
+      onAnswer={onAnswer}
+    />
+  );
 }

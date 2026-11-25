@@ -11,6 +11,7 @@ import { paths } from 'src/routes/paths';
 import { DashboardContent } from 'src/layouts/dashboard';
 
 import { Iconify } from 'src/components/iconify';
+import { LoadErrorContent } from 'src/components/load-error';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useCurrentInstitute } from 'src/auth/hooks/use-current-institute';
@@ -24,27 +25,53 @@ export function InstituteStripeView() {
   const institute = useCurrentInstitute();
   const instituteId = institute?.id;
 
-  const { status, statusLoading, statusMutate } = useStripeStatus(instituteId);
+  const { status, statusLoading, statusError, statusMutate } = useStripeStatus(instituteId);
   const { createAccount, creating } = useCreateStripeAccount(instituteId);
 
+  // Tant que l'institut courant n'est pas connu, le statut n'est pas encore demandé
+  const loading = statusLoading || !instituteId;
+
   const handleConnect = useCallback(async () => {
-    await createAccount();
+    try {
+      await createAccount();
+    } catch {
+      // Message déjà affiché par useCreateStripeAccount ; le statut est relu dans tous les cas
+    }
     statusMutate();
   }, [createAccount, statusMutate]);
 
-  // Not connected yet
-  if (!statusLoading && !status?.connected) {
+  const renderBreadcrumbs = () => (
+    <CustomBreadcrumbs
+      heading="Stripe"
+      links={[
+        { name: 'Tableau de bord', href: paths.dashboard.root },
+        { name: institute?.label || 'Institut', href: paths.dashboard.espaceInstitut.root },
+        { name: 'Stripe' },
+      ]}
+      sx={{ mb: 3 }}
+    />
+  );
+
+  // Statut illisible : ne pas proposer « Connecter Stripe » (le compte existe peut-être déjà)
+  if (statusError) {
     return (
       <DashboardContent maxWidth="xl">
-        <CustomBreadcrumbs
-          heading="Stripe"
-          links={[
-            { name: 'Tableau de bord', href: paths.dashboard.root },
-            { name: institute?.label || 'Institut', href: paths.dashboard.espaceInstitut.root },
-            { name: 'Stripe' },
-          ]}
-          sx={{ mb: 3 }}
+        {renderBreadcrumbs()}
+
+        <LoadErrorContent
+          title="Statut Stripe indisponible"
+          error={statusError}
+          onRetry={statusMutate}
         />
+      </DashboardContent>
+    );
+  }
+
+  // Not connected yet
+  if (!loading && !status?.connected) {
+    return (
+      <DashboardContent maxWidth="xl">
+        {renderBreadcrumbs()}
 
         <Card sx={{ p: 5, textAlign: 'center' }}>
           <Iconify icon="logos:stripe" width={80} sx={{ mb: 3 }} />
@@ -74,17 +101,9 @@ export function InstituteStripeView() {
 
   return (
     <DashboardContent maxWidth="xl">
-      <CustomBreadcrumbs
-        heading="Stripe"
-        links={[
-          { name: 'Tableau de bord', href: paths.dashboard.root },
-          { name: institute?.label || 'Institut', href: paths.dashboard.espaceInstitut.root },
-          { name: 'Stripe' },
-        ]}
-        sx={{ mb: 3 }}
-      />
+      {renderBreadcrumbs()}
 
-      {statusLoading ? (
+      {loading ? (
         <Card sx={{ p: 5, textAlign: 'center' }}>
           <Typography variant="body1" sx={{ color: 'text.secondary' }}>
             Chargement...

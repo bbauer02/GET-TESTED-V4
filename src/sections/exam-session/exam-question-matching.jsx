@@ -9,11 +9,17 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 
+import { useTranslate } from 'src/locales';
+
 import { Iconify } from 'src/components/iconify';
+
+import { ExamQuestionIntro } from './exam-question-intro';
 
 // ----------------------------------------------------------------------
 
 export function ExamQuestionMatching({ question, answer, onAnswer }) {
+  const { t } = useTranslate('exam_session');
+
   const leftItems = useMemo(() => question.leftItems || question.premises || [], [question.leftItems, question.premises]);
   const rightItems = useMemo(() => question.rightItems || question.responses || [], [question.rightItems, question.responses]);
   const pairs = useMemo(() => answer?.pairs || {}, [answer]);
@@ -23,38 +29,9 @@ export function ExamQuestionMatching({ question, answer, onAnswer }) {
     onAnswer({ pairs: newPairs });
   }, [pairs, onAnswer]);
 
-  const renderInstruction = question.instruction && (
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontStyle: 'italic' }}>
-      {question.instruction}
-    </Typography>
-  );
-
-  const renderMedia = question.medias?.length > 0 && (
-    <Stack direction="row" spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }}>
-      {question.medias.map((media, index) => (
-        <Box
-          key={media.id || index}
-          component="img"
-          src={media.url}
-          alt={media.alt || `Media ${index + 1}`}
-          sx={{ maxWidth: 400, maxHeight: 300, borderRadius: 1, objectFit: 'contain' }}
-        />
-      ))}
-    </Stack>
-  );
-
   return (
     <Box sx={{ flex: 1 }}>
-      <Typography variant="h6" sx={{ mb: 1 }}>
-        {question.text}
-      </Typography>
-
-      {renderInstruction}
-      {renderMedia}
-
-      <Typography variant="caption" color="text.secondary" sx={{ mb: 2, display: 'block' }}>
-        Associez chaque élément de gauche à un élément de droite
-      </Typography>
+      <ExamQuestionIntro question={question} hint={t('matching_hint')} />
 
       <Stack spacing={1.5}>
         {leftItems.map((leftItem) => {
@@ -107,7 +84,6 @@ export function ExamQuestionMatching({ question, answer, onAnswer }) {
                 size="small"
                 value={selectedRightId}
                 onChange={(e) => handlePairChange(leftId, e.target.value)}
-                placeholder="Choisir..."
                 sx={{ minWidth: 200 }}
                 slotProps={{
                   select: {
@@ -117,7 +93,7 @@ export function ExamQuestionMatching({ question, answer, onAnswer }) {
               >
                 <MenuItem value="">
                   <Typography variant="body2" color="text.secondary">
-                    -- Choisir --
+                    {t('matching_choose')}
                   </Typography>
                 </MenuItem>
                 {rightItems.map((rightItem) => (

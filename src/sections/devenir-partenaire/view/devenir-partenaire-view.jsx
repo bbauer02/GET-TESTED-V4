@@ -25,6 +25,7 @@ import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
+import { RouterLink } from 'src/routes/components';
 
 import { useTranslate } from 'src/locales';
 import axios, { endpoints } from 'src/lib/axios';
@@ -83,6 +84,8 @@ export function DevenirPartenaireView() {
 
   // Utilisateur déjà connecté : l'institut est rattaché à son compte, l'étape « Votre compte » est sautée
   const isAuth = !!authenticated && !!user;
+  // Un administrateur de la plateforme crée les instituts depuis le back-office (actifs, sans adhésion)
+  const isPlatformAdmin = isAuth && user?.platformRole === 'ADMIN';
 
   // Compte créé lors d'une tentative précédente (création de l'institut échouée) : ne pas le recréer
   const accountCreated = useRef(false);
@@ -232,7 +235,7 @@ export function DevenirPartenaireView() {
       toast.error(
         accountCreated.current
           ? t('institute_creation_error_account_ok')
-          : getErrorMessage(error) || t('error_toast')
+          : getErrorMessage(error, t('error_toast'))
       );
     }
   });
@@ -512,6 +515,30 @@ export function DevenirPartenaireView() {
       </Stack>
     </Stack>
   );
+
+  if (isPlatformAdmin) {
+    return (
+      <Container maxWidth="md" sx={{ py: { xs: 8, md: 12 } }}>
+        {renderHeader()}
+
+        <Card sx={{ p: { xs: 3, md: 5 } }}>
+          <Stack spacing={3} alignItems="flex-start">
+            <Alert severity="info" sx={{ width: 1 }}>
+              {t('platform_admin_notice')}
+            </Alert>
+            <Button
+              component={RouterLink}
+              href={paths.dashboard.institute.new}
+              variant="contained"
+              startIcon={<Iconify icon="mingcute:add-line" />}
+            >
+              {t('platform_admin_create')}
+            </Button>
+          </Stack>
+        </Card>
+      </Container>
+    );
+  }
 
   return (
     <Container maxWidth="md" sx={{ py: { xs: 8, md: 12 } }}>

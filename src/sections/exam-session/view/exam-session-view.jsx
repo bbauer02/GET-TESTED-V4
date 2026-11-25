@@ -22,6 +22,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { useTranslate } from 'src/locales';
 import axiosInstance, { endpoints } from 'src/lib/axios';
 
 import { Iconify } from 'src/components/iconify';
@@ -56,6 +57,7 @@ const JSON_REQUEST = { headers: { Accept: 'application/json' } };
 export function ExamSessionView({ enrollmentExamId }) {
   const router = useRouter();
   const theme = useTheme();
+  const { t } = useTranslate('exam_session');
 
   const [examData, setExamData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -65,7 +67,11 @@ export function ExamSessionView({ enrollmentExamId }) {
   const [answers, setAnswers] = useState({});
   // État de sauvegarde par question : 'saving' | 'saved' | 'error'
   const [saveStatus, setSaveStatus] = useState({});
+  const saveStatusRef = useRef({});
   const questionStartTimeRef = useRef(0);
+  // Temps passé sur chaque question (visites précédentes) et temps de réponse mesuré à la dernière modification
+  const timeSpentRef = useRef({});
+  const responseTimeRef = useRef({});
   const answersRef = useRef({});
   const saveTimersRef = useRef({});
 
@@ -103,7 +109,7 @@ export function ExamSessionView({ enrollmentExamId }) {
         setLoading(false);
       } catch (err) {
         if (!cancelled) {
-          setError(err.message || "Impossible de charger l'épreuve.");
+          setError(err.message || t('load_error'));
           setLoading(false);
         }
       }
@@ -113,7 +119,12 @@ export function ExamSessionView({ enrollmentExamId }) {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enrollmentExamId]);
+
+  useEffect(() => {
+    saveStatusRef.current = saveStatus;
+  }, [saveStatus]);
 
   // ------ Timer (recalculé depuis l'échéance : insensible aux onglets en veille) ------
 
@@ -138,6 +149,7 @@ export function ExamSessionView({ enrollmentExamId }) {
   const progress = totalQuestions > 0 ? ((currentIndex + 1) / totalQuestions) * 100 : 0;
 
   // ------ Sauvegarde d'une réponse (avec nouvel essai automatique) ------
+  // Renvoie true (enregistrée), false (échec, nouvel essai programmé) ou 'expired' (temps écoulé côté serveur)
 
   const saveAnswer = useCallback(
     async (key) => {
@@ -151,7 +163,8 @@ export function ExamSessionView({ enrollmentExamId }) {
         await axiosInstance.post(endpoints.examSession.answer(enrollmentExamId), {
           subjectQuestionId: key,
           givenAnswer: answerData,
-          responseTimeMs: Date.now() - questionStartTimeRef.current,
+          // Temps mesuré quand la réponse a été donnée (pas au moment de l'envoi)
+          responseTimeMs: responseTimeRef.current[key] ?? 0,
         }, JSON_REQUEST);
         // Une modification a pu arriver pendant l'envoi : ne marquer « enregistrée » que si inchangée
         setSaveStatus((prev) => ({
@@ -161,8 +174,9 @@ export function ExamSessionView({ enrollmentExamId }) {
         return true;
       } catch (err) {
         setSaveStatus((prev) => ({ ...prev, [key]: 'error' }));
-        if (/écoulé/i.test(err.message || '')) {
-          return false;
+        // 409 : temps de l'épreuve écoulé, la réponse ne peut plus être enregistrée
+        if (err.status === 409 || /écoulé/i.test(err.message || '')) {
+          return 'expired';
         }
         saveTimersRef.current[key] = setTimeout(() => saveAnswer(key), SAVE_RETRY_DELAY_MS);
         return false;
@@ -178,6 +192,8 @@ export function ExamSessionView({ enrollmentExamId }) {
   const handleAnswer = useCallback(
     (answerData) => {
       if (!currentKey) return;
+      responseTimeRef.current[currentKey] =
+        (timeSpentRef.current[currentKey] || 0) + (Date.now() - questionStartTimeRef.current);
       answersRef.current = { ...answersRef.current, [currentKey]: answerData };
       setAnswers(answersRef.current);
       setSaveStatus((prev) => ({ ...prev, [currentKey]: 'saving' }));
@@ -192,6 +208,10 @@ export function ExamSessionView({ enrollmentExamId }) {
 
   const handleNavigate = useCallback(
     (newIndex) => {
+      if (currentKey) {
+        timeSpentRef.current[currentKey] =
+          (timeSpentRef.current[currentKey] || 0) + (Date.now() - questionStartTimeRef.current);
+      }
       if (currentKey && answersRef.current[currentKey] && saveStatus[currentKey] !== 'saved') {
         saveAnswer(currentKey);
       }
@@ -226,9 +246,20 @@ export function ExamSessionView({ enrollmentExamId }) {
     setShowFinishDialog(false);
 
     try {
-      // Dernière tentative d'enregistrement des réponses en attente
-      const pending = Object.keys(answersRef.current);
-      await Promise.all(pending.map((key) => saveAnswer(key)));
+      // Dernière tentative d'enregistrement des seules réponses pas encore enregistrées
+      const pending = Object.keys(answersRef.current).filter(
+        (key) => saveStatusRef.current[key] !== 'saved'
+      );
+      const results = await Promise.all(pending.map((key) => saveAnswer(key)));
+
+      // Un envoi a échoué (hors temps écoulé) : on ne termine pas, le candidat doit pouvoir réessayer
+      const failedCount = results.filter((result) => result === false).length;
+      if (failedCount > 0) {
+        finishingRef.current = false;
+        setIsSubmitting(false);
+        toast.error(t('finish_blocked_unsaved', { count: failedCount }));
+        return;
+      }
 
       const { data: result } = await axiosInstance.post(endpoints.examSession.finish(enrollmentExamId), {}, JSON_REQUEST);
 
@@ -239,22 +270,22 @@ export function ExamSessionView({ enrollmentExamId }) {
         // stockage indisponible : la page de résultats affichera la note seule
       }
 
-      toast.success('Épreuve terminée !');
+      toast.success(t('finish_success'));
       router.push(paths.dashboard.examSession.results(enrollmentExamId));
     } catch (err) {
       finishingRef.current = false;
-      toast.error(err.message || "Erreur lors de la finalisation de l'épreuve.");
+      toast.error(err.message || t('finish_error'));
       setIsSubmitting(false);
     }
-  }, [enrollmentExamId, saveAnswer, router]);
+  }, [enrollmentExamId, saveAnswer, router, t]);
 
   // Soumission automatique à la fin du temps
   useEffect(() => {
     if (timeLeft === 0 && examData) {
-      toast.info('Temps écoulé : vos réponses sont envoyées.');
+      toast.info(t('time_up'));
       handleFinishExam();
     }
-  }, [timeLeft, examData, handleFinishExam]);
+  }, [timeLeft, examData, handleFinishExam, t]);
 
   // ------ Loading / Error states ------
 
@@ -266,12 +297,12 @@ export function ExamSessionView({ enrollmentExamId }) {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', gap: 2, p: 3 }}>
         <Iconify icon="solar:danger-triangle-bold" width={64} sx={{ color: 'error.main' }} />
-        <Typography variant="h5">Erreur</Typography>
+        <Typography variant="h5">{t('error_title')}</Typography>
         <Typography variant="body1" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 400 }}>
           {error}
         </Typography>
         <Button variant="contained" onClick={() => router.push(paths.dashboard.root)}>
-          Retour au tableau de bord
+          {t('back_dashboard')}
         </Button>
       </Box>
     );
@@ -280,7 +311,7 @@ export function ExamSessionView({ enrollmentExamId }) {
   if (!currentQuestion) {
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
-        <Typography>Aucune question dans cet examen.</Typography>
+        <Typography>{t('no_question')}</Typography>
       </Box>
     );
   }
@@ -308,7 +339,7 @@ export function ExamSessionView({ enrollmentExamId }) {
         <Iconify icon="solar:document-text-bold" width={28} sx={{ color: 'primary.main' }} />
         <Box>
           <Typography variant="subtitle1" noWrap>
-            {examData?.examName || 'Examen'}
+            {examData?.examName || t('exam_fallback')}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {examData?.assessmentName || ''}
@@ -328,9 +359,7 @@ export function ExamSessionView({ enrollmentExamId }) {
 
         <Tooltip
           title={
-            unsavedKeys.length
-              ? 'Certaines réponses ne sont pas encore enregistrées : nouvel essai automatique en cours.'
-              : 'Toutes vos réponses sont enregistrées.'
+            unsavedKeys.length ? t('unsaved_tooltip') : t('saved_tooltip')
           }
         >
           <Chip
@@ -338,19 +367,19 @@ export function ExamSessionView({ enrollmentExamId }) {
             variant="soft"
             color={unsavedKeys.some((key) => saveStatus[key] === 'error') ? 'error' : unsavedKeys.length ? 'warning' : 'success'}
             icon={<Iconify icon={unsavedKeys.length ? 'solar:cloud-upload-bold' : 'solar:cloud-check-bold'} />}
-            label={unsavedKeys.length ? `${unsavedKeys.length} non enregistrée(s)` : 'Enregistré'}
+            label={unsavedKeys.length ? t('unsaved_count', { count: unsavedKeys.length }) : t('saved')}
           />
         </Tooltip>
 
         <Chip
-          label={`${answeredCount} / ${totalQuestions} répondu(s)`}
+          label={t('answered_count', { answered: answeredCount, total: totalQuestions })}
           size="small"
           color={answeredCount === totalQuestions ? 'success' : 'default'}
           variant="outlined"
         />
 
-        <Tooltip title="Grille de questions">
-          <IconButton onClick={() => setShowGridDialog(true)}>
+        <Tooltip title={t('grid_title')}>
+          <IconButton aria-label={t('grid_title')} onClick={() => setShowGridDialog(true)}>
             <Iconify icon="solar:widget-5-bold" width={22} />
           </IconButton>
         </Tooltip>
@@ -363,7 +392,7 @@ export function ExamSessionView({ enrollmentExamId }) {
           disabled={isSubmitting}
           startIcon={<Iconify icon="solar:check-circle-bold" />}
         >
-          Terminer
+          {t('finish')}
         </Button>
       </Stack>
     </Box>
@@ -373,7 +402,7 @@ export function ExamSessionView({ enrollmentExamId }) {
     <Box sx={{ px: 3, py: 1 }}>
       <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
         <Typography variant="caption" color="text.secondary">
-          Question {currentIndex + 1} sur {totalQuestions}
+          {t('question_progress', { current: currentIndex + 1, total: totalQuestions })}
         </Typography>
         <Typography variant="caption" color="text.secondary">
           {Math.round(progress)}%
@@ -389,13 +418,13 @@ export function ExamSessionView({ enrollmentExamId }) {
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
           <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
             <Chip
-              label={`Q${currentIndex + 1}`}
+              label={t('question_short', { number: currentIndex + 1 })}
               color="primary"
               size="small"
             />
-            {currentQuestion.points && (
+            {!!currentQuestion.points && (
               <Chip
-                label={`${currentQuestion.points} pt(s)`}
+                label={t('points', { count: currentQuestion.points })}
                 variant="outlined"
                 size="small"
               />
@@ -430,7 +459,7 @@ export function ExamSessionView({ enrollmentExamId }) {
         onClick={handlePrevious}
         disabled={currentIndex === 0 || isSubmitting}
       >
-        Précédent
+        {t('previous')}
       </Button>
 
       <Button
@@ -449,7 +478,7 @@ export function ExamSessionView({ enrollmentExamId }) {
           onClick={() => setShowFinishDialog(true)}
           disabled={isSubmitting}
         >
-          Terminer
+          {t('finish')}
         </Button>
       ) : (
         <Button
@@ -458,7 +487,7 @@ export function ExamSessionView({ enrollmentExamId }) {
           onClick={handleNext}
           disabled={isSubmitting}
         >
-          Suivant
+          {t('next')}
         </Button>
       )}
     </Box>
@@ -466,31 +495,31 @@ export function ExamSessionView({ enrollmentExamId }) {
 
   const renderFinishDialog = (
     <Dialog open={showFinishDialog} onClose={() => setShowFinishDialog(false)} maxWidth="xs" fullWidth>
-      <DialogTitle>Terminer l&apos;examen ?</DialogTitle>
+      <DialogTitle>{t('finish_dialog_title')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ mb: 1 }}>
-          Vous avez répondu à <strong>{answeredCount}</strong> question(s) sur <strong>{totalQuestions}</strong>.
+          {t('finish_dialog_answered', { answered: answeredCount, total: totalQuestions })}
         </Typography>
         {answeredCount < totalQuestions && (
           <Typography variant="body2" color="warning.main">
-            Attention : {totalQuestions - answeredCount} question(s) sans réponse.
+            {t('finish_dialog_unanswered', { count: totalQuestions - answeredCount })}
           </Typography>
         )}
         {unsavedKeys.length > 0 && (
           <Typography variant="body2" color="error.main" sx={{ mt: 1 }}>
-            {unsavedKeys.length} réponse(s) pas encore enregistrée(s) : elles seront renvoyées avant la fin.
+            {t('finish_dialog_unsaved', { count: unsavedKeys.length })}
           </Typography>
         )}
         <Typography variant="body2" sx={{ mt: 1 }}>
-          Cette action est irréversible. Voulez-vous continuer ?
+          {t('finish_dialog_irreversible')}
         </Typography>
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setShowFinishDialog(false)} color="inherit">
-          Annuler
+          {t('cancel')}
         </Button>
         <Button onClick={handleFinishExam} variant="contained" color="error" disabled={isSubmitting}>
-          Confirmer
+          {t('confirm')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -498,7 +527,7 @@ export function ExamSessionView({ enrollmentExamId }) {
 
   const renderGridDialog = (
     <Dialog open={showGridDialog} onClose={() => setShowGridDialog(false)} maxWidth="sm" fullWidth>
-      <DialogTitle>Grille de questions</DialogTitle>
+      <DialogTitle>{t('grid_title')}</DialogTitle>
       <DialogContent>
         <Box
           sx={{
@@ -550,20 +579,20 @@ export function ExamSessionView({ enrollmentExamId }) {
         <Stack direction="row" spacing={2} sx={{ mt: 2, justifyContent: 'center' }}>
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: 'primary.main' }} />
-            <Typography variant="caption">Actuelle</Typography>
+            <Typography variant="caption">{t('grid_current')}</Typography>
           </Stack>
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: 'success.main' }} />
-            <Typography variant="caption">Répondue</Typography>
+            <Typography variant="caption">{t('grid_answered')}</Typography>
           </Stack>
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: 'grey.300' }} />
-            <Typography variant="caption">Sans réponse</Typography>
+            <Typography variant="caption">{t('grid_unanswered')}</Typography>
           </Stack>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => setShowGridDialog(false)}>Fermer</Button>
+        <Button onClick={() => setShowGridDialog(false)}>{t('close')}</Button>
       </DialogActions>
     </Dialog>
   );

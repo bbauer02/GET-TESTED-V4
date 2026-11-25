@@ -1,6 +1,5 @@
 'use client';
 
-
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
@@ -16,6 +15,17 @@ import { useTranslate } from 'src/locales';
 import { Iconify } from 'src/components/iconify';
 
 import { getExamPricing, getExamsTotals } from './utils/pricing';
+
+// ----------------------------------------------------------------------
+
+const CIVILITY_KEYS = { M: 'mr', MME: 'mrs', MLLE: 'miss', AUTRE: 'other' };
+
+function formatPhone(phone, phoneCountryCode) {
+  if (!phone) return '';
+  const code = (phoneCountryCode || '').toString().trim();
+  if (!code || phone.startsWith('+')) return phone;
+  return `${code.startsWith('+') ? code : `+${code}`} ${phone}`;
+}
 
 // ----------------------------------------------------------------------
 
@@ -40,6 +50,10 @@ export function EnrollmentStepRecap({
   });
 
   const totals = getExamsTotals(selectedExams);
+
+  const civilityKey = CIVILITY_KEYS[registrationData?.civility];
+  const civilityLabel = civilityKey ? t(civilityKey) : registrationData?.civility || '';
+  const phoneLabel = formatPhone(registrationData?.phone, registrationData?.phoneCountryCode);
 
   return (
     <Stack spacing={3}>
@@ -77,14 +91,16 @@ export function EnrollmentStepRecap({
             {isAuthenticated ? t('your_info') : t('candidate')}
           </Typography>
           <Typography variant="body1">
-            {registrationData?.civility} {registrationData?.firstname} {registrationData?.lastname}
+            {[civilityLabel, registrationData?.firstname, registrationData?.lastname]
+              .filter(Boolean)
+              .join(' ')}
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {registrationData?.email}
           </Typography>
-          {registrationData?.phone && (
+          {phoneLabel && (
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {registrationData.phone}
+              {phoneLabel}
             </Typography>
           )}
           {registrationData?.address1 && (

@@ -31,5 +31,11 @@
   "create_success": "Compétence créée avec succès !",
   "edit_success": "Compétence modifiée avec succès !",
   "create_error": "Erreur lors de la création de la compétence",
-  "edit_error": "Erreur lors de la modification de la compétence"
+  "edit_error": "Erreur lors de la modification de la compétence",
+  "label_assessment": "Test",
+  "no_assessment": "Aucun test",
+  "no_parent": "Aucune compétence dans ce test",
+  "not_found_title": "Compétence introuvable",
+  "not_found_description": "Cette compétence n'existe pas ou a été supprimée.",
+  "back_to_list": "Retour à la liste"
 }

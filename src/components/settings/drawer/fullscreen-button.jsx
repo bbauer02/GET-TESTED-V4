@@ -5,11 +5,15 @@ import { useState, useCallback } from 'react';
 import Tooltip from '@mui/material/Tooltip';
 import IconButton from '@mui/material/IconButton';
 
+import { useTranslate } from 'src/locales';
+
 import { Iconify } from '../../iconify';
 
 // ----------------------------------------------------------------------
 
 export function FullScreenButton() {
+  const { t } = useTranslate('settings');
+
   const [fullscreen, setFullscreen] = useState(false);
 
   const handleToggleFullscreen = useCallback(() => {
@@ -23,7 +27,7 @@ export function FullScreenButton() {
   }, []);
 
   return (
-    <Tooltip title={fullscreen ? 'Exit' : 'Fullscreen'}>
+    <Tooltip title={fullscreen ? t('exit_fullscreen') : t('fullscreen')}>
       <IconButton onClick={handleToggleFullscreen} color={fullscreen ? 'primary' : 'default'}>
         <Iconify
           icon={

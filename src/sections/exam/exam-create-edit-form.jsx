@@ -12,6 +12,7 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Divider from '@mui/material/Divider';
 import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
 
@@ -20,26 +21,43 @@ import { useRouter } from 'src/routes/hooks';
 
 import { useTranslate } from 'src/locales';
 import axios, { endpoints } from 'src/lib/axios';
-import { useGetAssessments } from 'src/actions/assessment';
+import { ALL_EXAMS_KEY, assessmentExamsKey } from 'src/actions/exam';
+import { useGetAssessments, ALL_ASSESSMENTS_KEY } from 'src/actions/assessment';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 
+import { getErrorMessage } from 'src/auth/utils/error-message';
+
 // ----------------------------------------------------------------------
 
+// Champ numérique facultatif : vide -> null (et non 0)
+const optionalNumber = (message) =>
+  z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? null : Number(v)),
+    z.number({ error: message }).min(0, { error: message }).nullable()
+  );
+
+// Champ numérique obligatoire (pas de valeur par défaut)
+const requiredNumber = (message) =>
+  z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? undefined : Number(v)),
+    z.number({ error: message }).min(0, { error: message })
+  );
+
 const ExamSchema = z.object({
-  label: z.string().min(1, { message: 'Le label est requis !' }),
+  label: z.string().min(1, { message: 'Le libellé est requis !' }),
   assessment: z.string().min(1, { message: 'Le test est requis !' }),
   level: z.string().nullable(),
   isWritten: z.boolean(),
   isOption: z.boolean(),
-  coeff: z.coerce.number().nullable(),
-  nbrQuestions: z.coerce.number().nullable(),
-  duration: z.coerce.number().nullable(),
-  successScore: z.coerce.number().nullable(),
-  priceAmount: z.coerce.number().nullable(),
-  priceCurrency: z.string(),
-  priceTva: z.coerce.number().nullable(),
+  coeff: optionalNumber('Coefficient invalide'),
+  nbrQuestions: optionalNumber('Nombre de questions invalide'),
+  duration: optionalNumber('Durée invalide'),
+  successScore: optionalNumber('Score de réussite invalide'),
+  priceAmount: requiredNumber('Le prix est requis'),
+  priceCurrency: z.string().min(1, { message: 'La devise est requise' }),
+  priceTva: requiredNumber('Le taux de TVA est requis'),
   skills: z.array(z.string()),
 });
 
@@ -67,13 +85,19 @@ function getSkillIris(exam) {
 
 // ----------------------------------------------------------------------
 
-export function ExamCreateEditForm({ currentExam, fixedAssessmentIri, redirectPath }) {
+export function ExamCreateEditForm({
+  currentExam,
+  fixedAssessmentIri,
+  fixedAssessment,
+  redirectPath,
+}) {
   const { t } = useTranslate('exam');
   const router = useRouter();
 
   const isEdit = !!currentExam;
 
-  const { assessments } = useGetAssessments();
+  // Test imposé (espace institut) : pas besoin de la liste de tous les tests
+  const { assessments } = useGetAssessments({ enabled: !fixedAssessmentIri });
 
   // Available levels for the selected assessment (own + parent)
   const [availableLevels, setAvailableLevels] = useState([]);
@@ -82,18 +106,18 @@ export function ExamCreateEditForm({ currentExam, fixedAssessmentIri, redirectPa
 
   const defaultValues = useMemo(
     () => ({
-      label: currentExam?.label || 'Examen de Français B2',
+      label: currentExam?.label || '',
       assessment: fixedAssessmentIri || getAssessmentIri(currentExam?.assessment) || '',
       level: getLevelIri(currentExam?.level) || null,
       isWritten: currentExam?.isWritten ?? true,
       isOption: currentExam?.isOption || false,
-      coeff: currentExam?.coeff ?? 2,
-      nbrQuestions: currentExam?.nbrQuestions ?? 40,
-      duration: currentExam?.duration ?? 60,
-      successScore: currentExam?.successScore ?? 70,
-      priceAmount: currentExam?.price?.amount ?? 150,
+      coeff: currentExam?.coeff ?? '',
+      nbrQuestions: currentExam?.nbrQuestions ?? '',
+      duration: currentExam?.duration ?? '',
+      successScore: currentExam?.successScore ?? '',
+      priceAmount: currentExam?.price?.amount ?? '',
       priceCurrency: currentExam?.price?.currency || 'EUR',
-      priceTva: currentExam?.price?.tva ?? 20,
+      priceTva: currentExam?.price?.tva ?? '',
       skills: getSkillIris(currentExam),
     }),
     [currentExam, fixedAssessmentIri]
@@ -252,22 +276,22 @@ export function ExamCreateEditForm({ currentExam, fixedAssessmentIri, redirectPa
 
       toast.success(isEdit ? t('edit_success') : t('create_success'));
 
-      await mutate(endpoints.exam.list, undefined, { revalidate: true });
-      if (fixedAssessmentIri) {
-        await mutate(`${fixedAssessmentIri}/exams`, undefined, { revalidate: true });
-      }
+      // Caches des listes (toutes les pages) et du détail
+      const assessmentId = data.assessment.split('/').pop();
+      await mutate(endpoints.exam.list, undefined, { revalidate: false });
+      await mutate(ALL_EXAMS_KEY, undefined, { revalidate: false });
+      await mutate(assessmentExamsKey(assessmentId), undefined, { revalidate: false });
+      await mutate(ALL_ASSESSMENTS_KEY, undefined, { revalidate: false });
       if (isEdit) {
         await mutate(`${endpoints.exam.details}/${currentExam.id}`, undefined, {
-          revalidate: true,
+          revalidate: false,
         });
       }
 
       router.push(redirectPath || paths.dashboard.exam.list);
     } catch (error) {
       console.error(error);
-      toast.error(
-        error?.message || (isEdit ? t('edit_error') : t('create_error'))
-      );
+      toast.error(getErrorMessage(error, isEdit ? t('edit_error') : t('create_error')));
     }
   });
 
@@ -331,14 +355,23 @@ export function ExamCreateEditForm({ currentExam, fixedAssessmentIri, redirectPa
       >
         <Field.Text name="label" label={t('label_label')} sx={{ gridColumn: '1 / -1' }} />
 
-        <Field.Autocomplete
-          name="assessment"
-          label={t('label_assessment')}
-          options={assessmentOptions}
-          getOptionLabel={getAssessmentOptionLabel}
-          isOptionEqualToValue={(option, value) => option === value}
-          disabled={!!fixedAssessmentIri}
-        />
+        {fixedAssessmentIri ? (
+          // Test imposé : libellé du test chargé par la vue (pas de liste paginée à parcourir)
+          <TextField
+            label={t('label_assessment')}
+            value={fixedAssessment?.label || ''}
+            disabled
+            fullWidth
+          />
+        ) : (
+          <Field.Autocomplete
+            name="assessment"
+            label={t('label_assessment')}
+            options={assessmentOptions}
+            getOptionLabel={getAssessmentOptionLabel}
+            isOptionEqualToValue={(option, value) => option === value}
+          />
+        )}
 
         {availableLevels.length > 0 && (
           <Field.Autocomplete

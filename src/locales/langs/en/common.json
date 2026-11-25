@@ -64,5 +64,16 @@
   "invoice_status_DRAFT": "Draft",
   "invoice_status_ISSUED": "To pay",
   "invoice_status_PAID": "Paid",
-  "invoice_status_CANCELLED": "Cancelled"
+  "invoice_status_CANCELLED": "Cancelled",
+  "results_found_one": "result found",
+  "results_found_other": "results found",
+  "clear_filters": "Clear",
+  "search_enter_keywords": "Please enter keywords",
+  "search_not_found_title": "Not found",
+  "search_not_found_description": "No results found for",
+  "search_not_found_hint": "Try checking for typos or using complete words.",
+  "error_page_title": "Something went wrong",
+  "error_page_description": "The page could not be displayed. Try again; if the problem persists, come back later.",
+  "error_page_retry": "Try again",
+  "error_page_home": "Back to home"
 }

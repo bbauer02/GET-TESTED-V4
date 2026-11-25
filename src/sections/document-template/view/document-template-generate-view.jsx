@@ -14,6 +14,7 @@ import FormControl from '@mui/material/FormControl';
 
 import { paths } from 'src/routes/paths';
 import { useParams } from 'src/routes/hooks';
+import { RouterLink } from 'src/routes/components';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetDocumentTemplate } from 'src/actions/document-template';
@@ -21,6 +22,7 @@ import { useGetSession, useGetInstituteSessions } from 'src/actions/espace-insti
 
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
@@ -34,13 +36,13 @@ import { buildMergeContext, replaceMergeFields } from '../utils/merge-engine';
 export function DocumentTemplateGenerateView() {
   const { id } = useParams();
   const institute = useCurrentInstitute();
-  const { template, templateLoading } = useGetDocumentTemplate(id);
+  const { template, templateLoading, templateError } = useGetDocumentTemplate(id);
   const { sessions, sessionsLoading } = useGetInstituteSessions(institute?.id);
 
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [currentEnrollmentIndex, setCurrentEnrollmentIndex] = useState(0);
 
-  const { session } = useGetSession(selectedSessionId);
+  const { session, sessionLoading } = useGetSession(selectedSessionId);
 
   const enrollments = useMemo(
     () => session?.enrollments || [],
@@ -75,6 +77,28 @@ export function DocumentTemplateGenerateView() {
 
   if (templateLoading) {
     return <LoadingScreen />;
+  }
+
+  if (templateError || !template) {
+    return (
+      <DashboardContent>
+        <LoadErrorContent
+          error={templateError}
+          title="Modèle introuvable"
+          action={
+            <Button
+              component={RouterLink}
+              href={paths.dashboard.espaceInstitut.documents}
+              variant="outlined"
+              color="inherit"
+              sx={{ mt: 2 }}
+            >
+              Retour aux documents
+            </Button>
+          }
+        />
+      </DashboardContent>
+    );
   }
 
   return (
@@ -144,7 +168,7 @@ export function DocumentTemplateGenerateView() {
             </Stack>
           )}
 
-          {selectedSessionId && enrollments.length === 0 && !sessionsLoading && (
+          {selectedSessionId && enrollments.length === 0 && !sessionLoading && session && (
             <EmptyContent title="Aucun inscrit pour cette session" />
           )}
         </Stack>

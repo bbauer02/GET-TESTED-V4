@@ -5,8 +5,8 @@ import { fetcher, endpoints } from 'src/lib/axios';
 
 // ----------------------------------------------------------------------
 
+// Indicateurs revalidés à chaque affichage (ils changent avec les factures, inscriptions…)
 const swrOptions = {
-  revalidateIfStale: false,
   revalidateOnFocus: false,
   revalidateOnReconnect: false,
 };

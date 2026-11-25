@@ -16,7 +16,9 @@ import TableRow from '@mui/material/TableRow';
 import MenuItem from '@mui/material/MenuItem';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
+import TextField from '@mui/material/TextField';
 import InputLabel from '@mui/material/InputLabel';
+import Typography from '@mui/material/Typography';
 import FormControl from '@mui/material/FormControl';
 import TableContainer from '@mui/material/TableContainer';
 
@@ -26,26 +28,33 @@ import { RouterLink } from 'src/routes/components';
 
 import axiosInstance from 'src/lib/axios';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { useGetInstituteQuestions } from 'src/actions/questions';
 import { useGetInstituteAssessments } from 'src/actions/espace-institut';
+import {
+  retireQuestion,
+  pretestQuestion,
+  useGetInstituteQuestions,
+} from 'src/actions/questions';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 import { ConfirmDialog } from 'src/components/custom-dialog';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useTable, TableHeadCustom, TablePaginationCustom } from 'src/components/table';
 
-import { useAuthContext, useCurrentInstitute } from 'src/auth/hooks';
+import { useCurrentInstitute } from 'src/auth/hooks';
+import { getErrorMessage } from 'src/auth/utils/error-message';
 
 import { QuestionTableRow } from '../question-table-row';
+import { isAssessmentOwner } from '../utils/assessment-ownership';
 
 // ----------------------------------------------------------------------
 
 const TABLE_HEAD = [
-  { id: 'label', label: 'Label' },
+  { id: 'label', label: 'Libellé' },
   { id: 'type', label: 'Type', width: 140 },
   { id: 'assessment', label: 'Test', width: 160 },
   { id: 'level', label: 'Niveau', width: 120 },
@@ -59,7 +68,7 @@ const TABLE_HEAD = [
 const STATUS_OPTIONS = [
   { value: 'all', label: 'Toutes' },
   { value: 'DRAFT', label: 'Brouillon' },
-  { value: 'PRETESTING', label: 'Pre-test' },
+  { value: 'PRETESTING', label: 'Pré-test' },
   { value: 'CALIBRATED', label: 'Calibrée' },
   { value: 'RETIRED', label: 'Retirée' },
 ];
@@ -86,17 +95,27 @@ export function InstituteQuestionsView() {
   const table = useTable();
   const router = useRouter();
   const currentInstitute = useCurrentInstitute();
-  const { user } = useAuthContext();
 
-  const { questions, questionsLoading, questionsMutate } = useGetInstituteQuestions(
-    currentInstitute?.id
-  );
+  const { questions, questionsLoading, questionsError, questionsMutate } =
+    useGetInstituteQuestions(currentInstitute?.id);
   const { assessments } = useGetInstituteAssessments(currentInstitute?.id);
 
-  const isInstituteAdmin =
-    currentInstitute?.membershipRole === 'ADMIN' || currentInstitute?.membershipRole === 'STAFF';
-  const isTeacher = currentInstitute?.membershipRole === 'TEACHER';
-  const canManage = isInstituteAdmin || isTeacher;
+  // Droits API (QuestionVoter) : ADMIN ou TEACHER pour créer / modifier, ADMIN pour supprimer,
+  // et seulement sur les tests dont l'institut est propriétaire (pas les tests sous licence)
+  const role = currentInstitute?.membershipRole;
+  const canManage = role === 'ADMIN' || role === 'TEACHER';
+  const isAdmin = role === 'ADMIN';
+  const canEditQuestion = useCallback(
+    (question) =>
+      canManage &&
+      typeof question.assessment === 'object' &&
+      isAssessmentOwner(question.assessment, currentInstitute?.id),
+    [canManage, currentInstitute?.id]
+  );
+
+  const [retireReason, setRetireReason] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+  const confirmPretest = useBoolean();
 
   // Filters state
   const [statusTab, setStatusTab] = useState('all');
@@ -175,7 +194,8 @@ export function InstituteQuestionsView() {
 
     if (levelFilter !== 'all') {
       result = result.filter((q) => {
-        const qLevelId = q.level?.id || q.level?.['@id'];
+        const qLevelId =
+          typeof q.level === 'string' ? q.level.split('/').pop() : q.level?.id || q.level?.['@id'];
         return qLevelId === levelFilter;
       });
     }
@@ -228,48 +248,72 @@ export function InstituteQuestionsView() {
     [table]
   );
 
-  // Actions
-  const handleRetire = useCallback(
-    async () => {
-      if (!selectedQuestion) return;
-      try {
-        const id = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
-        await axiosInstance.patch(`/api/questions/${id}`, { status: 'RETIRED' });
-        toast.success('Question retirée avec succès');
-        questionsMutate();
-      } catch (error) {
-        toast.error(error.message || 'Erreur lors du retrait');
-      } finally {
-        confirmRetire.onFalse();
-        setSelectedQuestion(null);
-      }
-    },
-    [selectedQuestion, questionsMutate, confirmRetire]
-  );
+  // Actions (opérations API dédiées pour le statut)
+  const handleRetire = useCallback(async () => {
+    if (!selectedQuestion) return;
+    setActionLoading(true);
+    try {
+      const id = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
+      await retireQuestion(id, retireReason.trim());
+      toast.success('Question retirée');
+      questionsMutate();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Le retrait de la question a échoué.'));
+    } finally {
+      setActionLoading(false);
+      confirmRetire.onFalse();
+      setSelectedQuestion(null);
+      setRetireReason('');
+    }
+  }, [selectedQuestion, retireReason, questionsMutate, confirmRetire]);
 
-  const handleDelete = useCallback(
-    async () => {
-      if (!selectedQuestion) return;
-      try {
-        const id = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
-        await axiosInstance.delete(`/api/questions/${id}`);
-        toast.success('Question supprimée avec succès');
-        questionsMutate();
-      } catch (error) {
-        toast.error(error.message || 'Erreur lors de la suppression');
-      } finally {
-        confirmDelete.onFalse();
-        setSelectedQuestion(null);
-      }
-    },
-    [selectedQuestion, questionsMutate, confirmDelete]
-  );
+  const handlePretest = useCallback(async () => {
+    if (!selectedQuestion) return;
+    setActionLoading(true);
+    try {
+      const id = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
+      await pretestQuestion(id);
+      toast.success('Question passée en pré-test : elle peut désormais être ajoutée aux sujets');
+      questionsMutate();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Le passage en pré-test a échoué.'));
+    } finally {
+      setActionLoading(false);
+      confirmPretest.onFalse();
+      setSelectedQuestion(null);
+    }
+  }, [selectedQuestion, questionsMutate, confirmPretest]);
+
+  const handleDelete = useCallback(async () => {
+    if (!selectedQuestion) return;
+    setActionLoading(true);
+    try {
+      const id = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
+      await axiosInstance.delete(`/api/questions/${id}`);
+      toast.success('Question supprimée');
+      questionsMutate();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'La suppression de la question a échoué.'));
+    } finally {
+      setActionLoading(false);
+      confirmDelete.onFalse();
+      setSelectedQuestion(null);
+    }
+  }, [selectedQuestion, questionsMutate, confirmDelete]);
 
   // Loading
   if (questionsLoading) {
     return (
       <DashboardContent>
         <LoadingScreen />
+      </DashboardContent>
+    );
+  }
+
+  if (questionsError) {
+    return (
+      <DashboardContent>
+        <LoadErrorContent error={questionsError} onRetry={questionsMutate} />
       </DashboardContent>
     );
   }
@@ -429,13 +473,18 @@ export function InstituteQuestionsView() {
                     <QuestionTableRow
                       key={question.id || question['@id']}
                       question={question}
-                      canEdit={canManage}
+                      canEdit={canEditQuestion(question)}
+                      canDelete={isAdmin && canEditQuestion(question)}
                       onView={() =>
                         router.push(paths.dashboard.espaceInstitut.questionView(question.id))
                       }
                       onEdit={() =>
                         router.push(paths.dashboard.espaceInstitut.questionEdit(question.id))
                       }
+                      onPretest={() => {
+                        setSelectedQuestion(question);
+                        confirmPretest.onTrue();
+                      }}
                       onRetire={() => {
                         setSelectedQuestion(question);
                         confirmRetire.onTrue();
@@ -461,14 +510,55 @@ export function InstituteQuestionsView() {
         />
       </Card>
 
+      {/* ---- Confirm Pretest ---- */}
+      <ConfirmDialog
+        open={confirmPretest.value}
+        onClose={confirmPretest.onFalse}
+        title="Passer en pré-test"
+        content={`La question « ${selectedQuestion?.label || ''} » pourra être ajoutée aux sujets pour être calibrée. Elle reste modifiable tant qu'elle n'est pas calibrée.`}
+        action={
+          <Button
+            variant="contained"
+            color="info"
+            onClick={handlePretest}
+            disabled={actionLoading}
+          >
+            Passer en pré-test
+          </Button>
+        }
+      />
+
       {/* ---- Confirm Retire ---- */}
       <ConfirmDialog
         open={confirmRetire.value}
-        onClose={confirmRetire.onFalse}
+        onClose={() => {
+          confirmRetire.onFalse();
+          setRetireReason('');
+        }}
         title="Retirer la question"
-        content={`Voulez-vous vraiment retirer la question "${selectedQuestion?.label || ''}" ? Elle ne sera plus utilisée dans les futurs sujets.`}
+        content={
+          <Stack spacing={2}>
+            <Typography variant="body2">
+              Voulez-vous vraiment retirer la question « {selectedQuestion?.label || ''} » ? Elle
+              ne sera plus proposée dans les futurs sujets ni en entraînement.
+            </Typography>
+            <TextField
+              label="Motif du retrait (facultatif)"
+              value={retireReason}
+              onChange={(e) => setRetireReason(e.target.value)}
+              size="small"
+              fullWidth
+              slotProps={{ htmlInput: { maxLength: 255 } }}
+            />
+          </Stack>
+        }
         action={
-          <Button variant="contained" color="warning" onClick={handleRetire}>
+          <Button
+            variant="contained"
+            color="warning"
+            onClick={handleRetire}
+            disabled={actionLoading}
+          >
             Retirer
           </Button>
         }
@@ -479,9 +569,14 @@ export function InstituteQuestionsView() {
         open={confirmDelete.value}
         onClose={confirmDelete.onFalse}
         title="Supprimer la question"
-        content={`Voulez-vous vraiment supprimer la question "${selectedQuestion?.label || ''}" ? Cette action est irréversible.`}
+        content={`Voulez-vous vraiment supprimer la question « ${selectedQuestion?.label || ''} » ? Cette action est irréversible.`}
         action={
-          <Button variant="contained" color="error" onClick={handleDelete}>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={handleDelete}
+            disabled={actionLoading}
+          >
             Supprimer
           </Button>
         }

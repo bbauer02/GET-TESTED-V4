@@ -4,6 +4,15 @@
 import { test, expect } from '@playwright/test';
 
 import {
+  iso,
+  inDays,
+  sameMonth,
+  slashDate,
+  dayOfMonth,
+  typedDateTime,
+  shortDateTime,
+} from '../support/dates';
+import {
   EXAMS,
   USERS,
   apiError,
@@ -12,9 +21,13 @@ import {
   INSTITUTE_ADDRESS,
   makeEnrollment,
   makeDetailSession,
+  SESSION_DATES,
   makeScheduledExam,
   mockSessionBackend,
 } from '../support/factories-session-details';
+
+// Nouvelle épreuve : premier jour de la session, 14:00
+const NEW_EXAM_START = inDays(20, 14, 0);
 
 // Premier affichage lent sur le serveur de dev (compilation à la demande)
 test.describe.configure({ timeout: 120_000 });
@@ -161,7 +174,7 @@ test.describe('Épreuves — ajout', () => {
     const backend = await openExams(page, { session: partialDraft() });
 
     await planningCard(page).getByRole('button', { name: 'Planifier' }).first().click();
-    await typeDate(page, 'Date et heure *', '141120261400');
+    await typeDate(page, 'Date et heure *', typedDateTime(NEW_EXAM_START));
     await examDialog(page).getByRole('textbox', { name: 'Salle' }).fill('B204');
     await examDialog(page).getByRole('combobox', { name: 'Examinateurs' }).click();
     await page.getByRole('option', { name: /Paul Prof/ }).click();
@@ -174,7 +187,7 @@ test.describe('Épreuves — ajout', () => {
     );
     expect(request.body).toEqual({
       exam: '/api/exams/exam-ce',
-      startDate: new Date('2026-11-14T14:00:00+01:00').toISOString(),
+      startDate: iso(NEW_EXAM_START),
       room: 'B204',
       address: {
         address1: INSTITUTE_ADDRESS.address1,
@@ -200,7 +213,8 @@ test.describe('Épreuves — ajout', () => {
     await examDialog(page).getByRole('combobox', { name: 'Épreuve *' }).click();
     await page.getByRole('option', { name: /Compréhension écrite/ }).click();
     await examDialog(page).getByRole('button', { name: 'Ajouter', exact: true }).click();
-    await expect(toast(page, "L'épreuve et la date sont requises")).toHaveCount(1);
+    // Nouveau toast (le précédent peut encore être affiché)
+    await expect(toast(page, "L'épreuve et la date sont requises").last()).toBeVisible();
     expect(backend.find('POST', /scheduled-exams$/)).toBeUndefined();
   });
 
@@ -209,18 +223,23 @@ test.describe('Épreuves — ajout', () => {
     await addButton(page).click();
 
     await expect(examDialog(page)).toContainText(
-      "Doit être comprise entre le 14/11/2026 et le 15/11/2026 Les jours en vert sont compris dans l'intervalle de la session."
+      `Doit être comprise entre le ${slashDate(SESSION_DATES.start)} et le ${slashDate(SESSION_DATES.end)} Les jours en vert sont compris dans l'intervalle de la session.`
     );
 
     await examDialog(page)
       .getByRole('group', { name: 'Date et heure *' })
       .getByRole('button')
       .click();
-    const day = (n) => page.getByRole('gridcell', { name: String(n), exact: true });
-    await expect(day(13)).toBeDisabled();
-    await expect(day(14)).toBeEnabled();
-    await expect(day(15)).toBeEnabled();
-    await expect(day(16)).toBeDisabled();
+    // Le calendrier s'ouvre sur le mois du début de session : on contrôle les jours de ce mois
+    const day = (date) =>
+      page.getByRole('gridcell', { name: String(dayOfMonth(date)), exact: true });
+    const { start, end } = SESSION_DATES;
+    const dayBefore = inDays(19);
+    const dayAfter = inDays(22);
+    if (sameMonth(dayBefore, start)) await expect(day(dayBefore)).toBeDisabled();
+    await expect(day(start)).toBeEnabled();
+    if (sameMonth(end, start)) await expect(day(end)).toBeEnabled();
+    if (sameMonth(dayAfter, start)) await expect(day(dayAfter)).toBeDisabled();
   });
 
   test('ig-session-epreuves-09 · Champ « Centre d’examen »', async ({ page }) => {
@@ -504,7 +523,7 @@ test.describe('Épreuves — états et affichage', () => {
     });
 
     const co = scheduledItem(page, 'Compréhension orale');
-    await expect(co).toContainText(/14 nov\.? 2026 10:00/i);
+    await expect(co).toContainText(shortDateTime(SESSION_DATES.examStart));
     await expect(co).toContainText('A101');
     await expect(co).toContainText('12 rue des Écoles, Bâtiment A, 75005 Paris');
     await expect(co).toContainText('35 min');
@@ -518,29 +537,19 @@ test.describe('Épreuves — états et affichage', () => {
     await expect(eo).toContainText('1 place de la Sorbonne, 75005 Paris');
   });
 
-  test('ig-session-epreuves-23 · Enseignant : boutons visibles, écriture refusée par l’API', async ({
+  test('ig-session-epreuves-23 · Enseignant : planification masquée, seul « Composer le sujet » reste', async ({
     page,
   }) => {
-    await openExams(page, {
-      role: 'institute_teacher',
-      session: partialDraft(),
-      overrides: [
-        [
-          /\/scheduled-exams$/,
-          (r) => r.fulfill(apiError(403, "Vous n'avez pas les droits pour planifier une épreuve.")),
-          'POST',
-        ],
-      ],
-    });
+    // La planification (ajout, modification, examinateurs, suppression) est réservée à
+    // l'administration et au personnel, comme dans l'API
+    await openExams(page, { role: 'institute_teacher', session: partialDraft() });
 
-    await expect(addButton(page)).toBeVisible();
-    await planningCard(page).getByRole('button', { name: 'Planifier' }).first().click();
-    await typeDate(page, 'Date et heure *', '141120261400');
-    await examDialog(page).getByRole('button', { name: 'Ajouter', exact: true }).click();
-
-    await expect(
-      toast(page, "Vous n'avez pas les droits pour planifier une épreuve.")
-    ).toBeVisible();
     await expect(scheduledItems(page)).toHaveCount(1);
+    await expect(addButton(page)).toHaveCount(0);
+    await expect(planningCard(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Planifier' })).toHaveCount(0);
+
+    await scheduledItem(page, 'Compréhension orale').getByRole('button').click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Composer le sujet']);
   });
 });

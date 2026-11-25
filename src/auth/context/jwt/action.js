@@ -1,9 +1,10 @@
 'use client';
 
+import { mutate } from 'swr';
+
 import axios, { endpoints, revokeRefreshToken } from 'src/lib/axios';
 
 import { setSession } from './utils';
-import { JWT_STORAGE_KEY } from './constant';
 
 // ----------------------------------------------------------------------
 
@@ -19,7 +20,7 @@ export const signInWithPassword = async ({ email, password }) => {
     const { access_token, refresh_token } = res.data;
 
     if (!access_token) {
-      throw new Error('Access token not found in response');
+      throw new Error('La connexion a échoué. Veuillez réessayer.');
     }
 
     setSession(access_token, refresh_token);
@@ -32,28 +33,21 @@ export const signInWithPassword = async ({ email, password }) => {
 /** **************************************
  * Sign up
  *************************************** */
-export const signUp = async ({ email, password, firstName, lastName }) => {
+export const signUp = async ({ civility, email, password, firstname, lastname }) => {
+  // Champs attendus par POST /api/auth/register (entité User)
   const params = {
+    civility,
     email,
     password,
-    firstName,
-    lastName,
+    firstname,
+    lastname,
   };
 
-  try {
-    const res = await axios.post(endpoints.auth.signUp, params);
+  // Erreurs de validation (ex. email déjà utilisé) affichées sur les champs : pas de log console
+  await axios.post(endpoints.auth.signUp, params, { expectedStatuses: [422] });
 
-    const { access_token } = res.data;
-
-    if (!access_token) {
-      throw new Error('Access token not found in response');
-    }
-
-    sessionStorage.setItem(JWT_STORAGE_KEY, access_token);
-  } catch (error) {
-    console.error('Error during sign up:', error);
-    throw error;
-  }
+  // L'inscription ne renvoie pas de jeton : connexion avec les identifiants saisis
+  await signInWithPassword({ email, password });
 };
 
 /** **************************************
@@ -77,6 +71,10 @@ export const signOut = async () => {
     await revokeRefreshToken();
 
     await setSession(null);
+
+    // Données de l'utilisateur déconnecté : tout le cache SWR est vidé (poste partagé)
+    await mutate(() => true, undefined, { revalidate: false });
+
     try {
       // L'institut choisi appartient à l'utilisateur déconnecté
       localStorage.removeItem('gettested-current-institute');

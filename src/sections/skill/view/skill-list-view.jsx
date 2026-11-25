@@ -1,6 +1,6 @@
 'use client';
 
-import useSWR, { mutate } from 'swr';
+import { mutate } from 'swr';
 import { useMemo, useState, useCallback } from 'react';
 
 import Card from '@mui/material/Card';
@@ -15,24 +15,21 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { useTranslate } from 'src/locales';
-import { useGetSkills } from 'src/actions/skill';
+import axios, { endpoints } from 'src/lib/axios';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetAssessments } from 'src/actions/assessment';
 import { useGetExams, useGetLevels } from 'src/actions/exam';
-import axios, { fetcher, endpoints, extractMembers } from 'src/lib/axios';
+import { useGetSkills, useGetExamSkills, useGetAssessmentSkills } from 'src/actions/skill';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
+import { LoadErrorContent } from 'src/components/load-error';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
-import {
-  useTable,
-  TableHeadCustom,
-  TablePaginationCustom,
-} from 'src/components/table';
+import { useTable, TableHeadCustom, TablePaginationCustom } from 'src/components/table';
 
 import { SkillTableRow } from '../skill-table-row';
 import { SkillTableToolbar } from '../skill-table-toolbar';
@@ -40,12 +37,6 @@ import { SkillTableToolbar } from '../skill-table-toolbar';
 // ----------------------------------------------------------------------
 
 // TABLE_HEAD moved inside component for i18n
-
-const swrOptions = {
-  revalidateIfStale: false,
-  revalidateOnFocus: false,
-  revalidateOnReconnect: false,
-};
 
 // ----------------------------------------------------------------------
 
@@ -62,7 +53,7 @@ export function SkillListView() {
   ];
 
   const table = useTable();
-  const { skills, skillsLoading } = useGetSkills();
+  const { skills, skillsLoading, skillsError, skillsMutate } = useGetSkills();
   const { assessments } = useGetAssessments();
   const { exams: allExams } = useGetExams();
   const { levels: allLevels } = useGetLevels();
@@ -116,23 +107,18 @@ export function SkillListView() {
     return map;
   }, [allExams, levelLookup]);
 
-  // Fetch filtered skills by assessment
-  const assessmentSkillsUrl = filterAssessment
-    ? `/api/assessments/${filterAssessment.id}/skills`
-    : '';
-  const { data: assessmentSkillsData } = useSWR(assessmentSkillsUrl, fetcher, swrOptions);
+  // Compétences du test / de l'épreuve filtrés (toutes les pages)
+  const { assessmentSkills } = useGetAssessmentSkills(filterAssessment?.id);
   const assessmentSkillIds = useMemo(() => {
-    if (!assessmentSkillsUrl) return null;
-    return new Set(extractMembers(assessmentSkillsData).map((s) => s.id));
-  }, [assessmentSkillsData, assessmentSkillsUrl]);
+    if (!filterAssessment) return null;
+    return new Set(assessmentSkills.map((s) => s.id));
+  }, [assessmentSkills, filterAssessment]);
 
-  // Fetch filtered skills by exam
-  const examSkillsUrl = filterExam ? `/api/exams/${filterExam.id}/skills` : '';
-  const { data: examSkillsData } = useSWR(examSkillsUrl, fetcher, swrOptions);
+  const { examSkills } = useGetExamSkills(filterExam?.id);
   const examSkillIds = useMemo(() => {
-    if (!examSkillsUrl) return null;
-    return new Set(extractMembers(examSkillsData).map((s) => s.id));
-  }, [examSkillsData, examSkillsUrl]);
+    if (!filterExam) return null;
+    return new Set(examSkills.map((s) => s.id));
+  }, [examSkills, filterExam]);
 
   // Filter exams by selected assessment
   const filteredExams = useMemo(() => {
@@ -180,19 +166,30 @@ export function SkillListView() {
     try {
       await axios.delete(`${endpoints.skill.details}/${deleteId}`);
       toast.success(t('delete_success'));
-      await mutate(endpoints.skill.list, undefined, { revalidate: true });
+      await mutate(endpoints.skill.list);
+      await mutate(
+        (key) => typeof key === 'string' && /^\/api\/(assessments|exams)\/[^/]+\/skills$/.test(key)
+      );
     } catch (error) {
       console.error(error);
       toast.error(error?.message || t('delete_error'));
     } finally {
       setDeleteId(null);
     }
-  }, [deleteId]);
+  }, [deleteId, t]);
 
   if (skillsLoading) {
     return (
       <DashboardContent>
         <LoadingScreen />
+      </DashboardContent>
+    );
+  }
+
+  if (skillsError) {
+    return (
+      <DashboardContent>
+        <LoadErrorContent error={skillsError} onRetry={skillsMutate} />
       </DashboardContent>
     );
   }
@@ -206,10 +203,7 @@ export function SkillListView() {
     <DashboardContent>
       <CustomBreadcrumbs
         heading={t('heading')}
-        links={[
-          { name: t('dashboard'), href: paths.dashboard.root },
-          { name: t('heading') },
-        ]}
+        links={[{ name: t('dashboard'), href: paths.dashboard.root }, { name: t('heading') }]}
         action={
           <Button
             component={RouterLink}

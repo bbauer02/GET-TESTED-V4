@@ -76,5 +76,8 @@
   "label_admin_email": "Email de l'administrateur",
   "admin_fields_required": "Renseignez le prénom, le nom et l'email (ou laissez les trois champs vides).",
   "admin_invite_success": "Invitation envoyée à {{email}}.",
-  "admin_invite_error": "Institut créé, mais l'invitation de l'administrateur a échoué : {{message}}"
+  "admin_invite_error": "Institut créé, mais l'invitation de l'administrateur a échoué : {{message}}",
+  "not_found_title": "Institut introuvable",
+  "not_found_description": "Cet institut n'existe pas ou a été supprimé.",
+  "back_to_list": "Retour à la liste"
 }

@@ -18,7 +18,7 @@
   "quick_edit_title": "Modification rapide",
   "account_disabled_alert": "Le compte est désactivé",
   "switch_active_title": "Compte actif",
-  "switch_active_description": "Désactiver le compte de l'utilisateur",
+  "switch_active_description": "Un compte désactivé ne peut plus se connecter à la plateforme.",
   "switch_verified_title": "Email vérifié",
   "switch_verified_description": "L'email de l'utilisateur a été vérifié",
   "role_user": "Utilisateur",
@@ -73,5 +73,6 @@
   "activate_button": "Réactiver",
   "deactivate_button": "Désactiver",
   "activate_success": "Compte réactivé.",
-  "deactivate_success": "Compte désactivé."
+  "deactivate_success": "Compte désactivé.",
+  "self_edit_hint": "Vous ne pouvez pas désactiver votre propre compte ni modifier votre propre rôle."
 }

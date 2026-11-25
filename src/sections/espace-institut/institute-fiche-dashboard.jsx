@@ -27,6 +27,7 @@ import { RouterLink } from 'src/routes/components';
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
 
+import { useTranslate } from 'src/locales';
 import { useGetInstituteInvoices } from 'src/actions/invoice';
 import { useGetInstituteEnrollments } from 'src/actions/espace-institut';
 
@@ -106,27 +107,38 @@ const SESSION_STATUS_MAP = {
 export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx, ...other }) {
   const theme = useTheme();
   const currentInstitute = useCurrentInstitute();
+  const { t: tInvoice } = useTranslate('invoice');
   const canEditFiche = currentInstitute?.membershipRole === 'ADMIN';
-  const { invoices, invoicesLoading } = useGetInstituteInvoices(instituteId);
+  // Les données financières (factures, CA) sont réservées à l'administrateur de l'institut (comme l'API)
+  const canViewFinance = canEditFiche;
+  const { invoices } = useGetInstituteInvoices(canViewFinance ? instituteId : null);
   const { enrollments } = useGetInstituteEnrollments(instituteId);
 
-  // Only count ENROLLMENT invoices as revenue (not PLATFORM_COMMISSION)
+  const INVOICE_STATUS = {
+    DRAFT: { label: tInvoice('status_draft'), color: 'default' },
+    ISSUED: { label: tInvoice('status_issued'), color: 'warning' },
+    PAID: { label: tInvoice('status_paid'), color: 'success' },
+    CANCELLED: { label: tInvoice('status_cancelled'), color: 'error' },
+  };
+
+  // Seules les factures d'inscription comptent dans le CA (ni commissions plateforme, ni avoirs)
   const enrollmentInvoices = useMemo(
-    () => (invoices || []).filter((inv) => inv.businessType !== 'PLATFORM_COMMISSION'),
+    () =>
+      (invoices || []).filter(
+        (inv) => inv.businessType !== 'PLATFORM_COMMISSION' && inv.invoiceType !== 'CREDIT_NOTE'
+      ),
     [invoices]
   );
 
   const stats = useMemo(() => {
-    const now = dayjs();
     const openSessions = (sessions || []).filter((s) => s.status === 'OPEN');
     const totalEnrollments = (sessions || []).reduce(
       (acc, s) => acc + (s.enrollmentsCount ?? s.enrollments?.length ?? 0),
       0
     );
     const paidInvoices = enrollmentInvoices.filter((inv) => inv.status === 'PAID');
-    const pendingInvoices = enrollmentInvoices.filter(
-      (inv) => inv.status === 'ISSUED' || inv.status === 'PENDING' || inv.status === 'DRAFT'
-    );
+    // En attente = émises non payées (les brouillons ne sont pas encore dues)
+    const pendingInvoices = enrollmentInvoices.filter((inv) => inv.status === 'ISSUED');
     const revenue = sumBy(paidInvoices, (inv) => inv.totalTTC || 0);
     const pendingAmount = sumBy(pendingInvoices, (inv) => inv.totalTTC || 0);
 
@@ -151,7 +163,7 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
   const recentInvoices = useMemo(
     () =>
       enrollmentInvoices
-        .sort((a, b) => dayjs(b.invoiceDate || b.createdAt).valueOf() - dayjs(a.invoiceDate || a.createdAt).valueOf())
+        .toSorted((a, b) => dayjs(b.invoiceDate || b.createdAt).valueOf() - dayjs(a.invoiceDate || a.createdAt).valueOf())
         .slice(0, 5),
     [enrollmentInvoices]
   );
@@ -172,9 +184,11 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
       .slice(0, 5);
   }, [enrollments]);
 
+  const kpiSize = canViewFinance ? { xs: 12, sm: 6, md: 3 } : { xs: 12, sm: 6 };
+
   const renderKpis = () => (
     <Grid container spacing={3}>
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      <Grid size={kpiSize}>
         <KpiCard
           title="Sessions ouvertes"
           value={stats.openSessions}
@@ -184,7 +198,7 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
         />
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      <Grid size={kpiSize}>
         <KpiCard
           title="Inscriptions totales"
           value={stats.totalEnrollments}
@@ -193,7 +207,8 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
         />
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      {canViewFinance && (
+      <Grid size={kpiSize}>
         <KpiCard
           title="Factures en attente"
           value={stats.pendingInvoices}
@@ -203,7 +218,10 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
         />
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      )}
+
+      {canViewFinance && (
+      <Grid size={kpiSize}>
         <KpiCard
           title="CA encaissé"
           value={fCurrency(stats.revenue)}
@@ -211,6 +229,7 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
           color="success"
         />
       </Grid>
+      )}
     </Grid>
   );
 
@@ -434,14 +453,7 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
 
               <TableBody>
                 {recentInvoices.map((inv) => {
-                  const statusColor =
-                    inv.status === 'PAID'
-                      ? 'success'
-                      : inv.status === 'ISSUED'
-                        ? 'warning'
-                        : inv.status === 'OVERDUE'
-                          ? 'error'
-                          : 'default';
+                  const statusInfo = INVOICE_STATUS[inv.status] || { label: inv.status, color: 'default' };
 
                   return (
                     <TableRow
@@ -460,8 +472,8 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
                         {fCurrency(inv.totalTTC)}
                       </TableCell>
                       <TableCell>
-                        <Label variant="soft" color={statusColor}>
-                          {inv.status}
+                        <Label variant="soft" color={statusInfo.color}>
+                          {statusInfo.label}
                         </Label>
                       </TableCell>
                     </TableRow>
@@ -530,7 +542,7 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
           <Stack spacing={3}>
             {renderUpcomingSessions()}
             {renderRecentEnrollments()}
-            {renderRecentInvoices()}
+            {canViewFinance && renderRecentInvoices()}
           </Stack>
         </Grid>
 
@@ -538,7 +550,7 @@ export function InstituteFicheDashboard({ sessions, memberships, instituteId, sx
           <Stack spacing={3}>
             {renderQuickActions()}
 
-            {stats.pendingAmount > 0 && (
+            {canViewFinance && stats.pendingAmount > 0 && (
               <Card
                 component={RouterLink}
                 href={PENDING_INVOICES_HREF}

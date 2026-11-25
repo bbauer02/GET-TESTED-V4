@@ -51,5 +51,7 @@
   "validation_passwords_mismatch": "Passwords do not match",
   "account_fix_errors": "Please correct your account information.",
   "institute_creation_error_account_ok": "Your account was created but the institute could not be. Check the information and try again.",
-  "connected_as": "You are signed in as {{name}}: the institute will be linked to your account and you will be its administrator."
+  "connected_as": "You are signed in as {{name}}: the institute will be linked to your account and you will be its administrator.",
+  "platform_admin_notice": "You are a platform administrator: create the institute from the back office. It will be active immediately, without review.",
+  "platform_admin_create": "Create an institute"
 }

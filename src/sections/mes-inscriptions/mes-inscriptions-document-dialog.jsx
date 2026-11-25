@@ -22,7 +22,10 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 
 import { DocumentTemplatePreview } from 'src/sections/document-template/document-template-preview';
-import { renderDocumentTemplate } from 'src/sections/espace-institut/utils/render-document-template';
+import {
+  buildPrintDocument,
+  renderDocumentTemplate,
+} from 'src/sections/espace-institut/utils/render-document-template';
 
 // ----------------------------------------------------------------------
 
@@ -81,8 +84,37 @@ export function MesInscriptionsDocumentDialog({
   const previewRef = useRef(null);
   const [downloading, setDownloading] = useState(false);
 
+  // Impression du seul document : page dédiée dans une iframe cachée (sans scripts)
   const handlePrint = () => {
-    window.print();
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-modals allow-same-origin');
+    iframe.setAttribute('aria-hidden', 'true');
+    Object.assign(iframe.style, {
+      position: 'fixed',
+      right: '0',
+      bottom: '0',
+      width: '0',
+      height: '0',
+      border: '0',
+    });
+
+    const cleanup = () => setTimeout(() => iframe.remove(), 1000);
+
+    iframe.onload = () => {
+      try {
+        const printWindow = iframe.contentWindow;
+        printWindow.addEventListener('afterprint', cleanup, { once: true });
+        printWindow.focus();
+        printWindow.print();
+      } catch (error) {
+        console.error(error);
+        toast.error(t('print_error'));
+        cleanup();
+      }
+    };
+
+    iframe.srcdoc = buildPrintDocument([mergedHtml], documentType?.label || t('document_label'));
+    document.body.appendChild(iframe);
   };
 
   const handleDownload = async () => {
@@ -102,25 +134,8 @@ export function MesInscriptionsDocumentDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="md"
-      fullWidth
-      sx={{
-        '@media print': {
-          '& .MuiDialog-paper': {
-            boxShadow: 'none',
-            margin: 0,
-            maxWidth: '100%',
-            maxHeight: '100%',
-            borderRadius: 0,
-          },
-          '& .no-print': { display: 'none' },
-        },
-      }}
-    >
-      <DialogTitle className="no-print" sx={{ display: 'flex', alignItems: 'center' }}>
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center' }}>
         {documentType?.label || t('document_label')}
 
         <IconButton onClick={onClose} sx={{ ml: 'auto' }}>
@@ -144,7 +159,7 @@ export function MesInscriptionsDocumentDialog({
         )}
       </DialogContent>
 
-      <DialogActions className="no-print">
+      <DialogActions>
         <Button onClick={onClose} color="inherit">
           {t('close')}
         </Button>

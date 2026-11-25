@@ -4,15 +4,21 @@
 import { test, expect } from '@playwright/test';
 
 import { json } from '../support/api-mock';
+import { iso, inDays, shortDate, escapeRegExp, shortDateTime } from '../support/dates';
 import {
   apiError,
   DETAIL_URL,
   OTHER_ASSESSMENT,
   makeEnrollment,
   makeListedSession,
+  SESSION_DATES,
   makeDetailSession,
   mockSessionBackend,
 } from '../support/factories-session-details';
+
+const EXAM_START = escapeRegExp(shortDateTime(SESSION_DATES.examStart));
+const SESSION_START = escapeRegExp(shortDateTime(SESSION_DATES.start));
+const SESSION_DAY = escapeRegExp(shortDate(SESSION_DATES.start));
 
 // Premier affichage lent sur le serveur de dev (compilation à la demande)
 test.describe.configure({ timeout: 120_000 });
@@ -260,12 +266,15 @@ test.describe('Inscrits — SMS et WhatsApp', () => {
 
     await dialog(page).getByRole('button', { name: "Rappel d'épreuve" }).click();
     await expect(message).toHaveValue(
-      /^Rappel : votre épreuve Compréhension orale a lieu le 14 nov\.? 2026 10:00\. Merci de vous présenter/i
+      new RegExp(
+        `^Rappel : votre épreuve Compréhension orale a lieu le ${EXAM_START}\\. Merci de vous présenter`,
+        'i'
+      )
     );
 
     await dialog(page).getByRole('button', { name: 'Paiement en attente' }).click();
     await expect(message).toHaveValue(
-      /^Votre paiement est en attente pour la session TCF Canada du 14 nov\.? 2026\. /i
+      new RegExp(`^Votre paiement est en attente pour la session TCF Canada du ${SESSION_DAY}\\. `, 'i')
     );
   });
 
@@ -401,7 +410,7 @@ test.describe('Inscrits — transfert', () => {
 test.describe('Inscrits — suppression', () => {
   for (const [label, session] of [
     ['session verrouillée', makeDetailSession({ status: 'LOCKED' })],
-    ['date limite passée', makeDetailSession({ limitDateSubscribe: '2026-10-01T23:59:00+02:00' })],
+    ['date limite passée', makeDetailSession({ limitDateSubscribe: iso(inDays(-30, 23, 59)) })],
   ]) {
     test(`ig-session-inscrits-18 · « Supprimer l'inscription » désactivé hors période (${label})`, async ({
       page,
@@ -483,13 +492,13 @@ test.describe('Inscrits — tiroir « Fiche candidat »', () => {
     await expect(d.getByLabel('Numéro vérifié')).toBeVisible();
     await expect(d).toContainText(/Inscrit le02 oct\.? 2026/i);
     await expect(d).toContainText('TestTCF Canada');
-    await expect(d).toContainText(/Session14 nov\.? 2026 09:00/i);
+    await expect(d).toContainText(new RegExp(`Session${SESSION_START}`, 'i'));
     await expect(d.getByRole('textbox')).toHaveValue('Tiers-temps accordé');
     await expect(d).toContainText(alice.invoices[0].invoiceNumber);
     await expect(d).toContainText(/120[,.]00\s?€/);
     await expect(d).toContainText('Payée');
     await expect(d).toContainText(
-      /Compréhension orale.*14 nov\.? 2026 10:00 • 35 min • Coeff\. 1/i
+      new RegExp(`Compréhension orale.*${EXAM_START} • 35 min • Coeff\\. 1`, 'i')
     );
 
     await d.locator('button').first().click();
@@ -556,11 +565,31 @@ test.describe('Inscrits — tiroir « Fiche candidat »', () => {
     expect(backend.find('DELETE', /\/api\/enrollment-sessions\//)).toBeTruthy();
   });
 
-  test('ig-session-inscrits-23 · Tiroir : suppression hors période refusée par l’API', async ({
+  for (const [label, session] of [
+    ['session verrouillée', makeDetailSession({ status: 'LOCKED' })],
+    ['date limite passée', makeDetailSession({ limitDateSubscribe: iso(inDays(-30, 23, 59)) })],
+  ]) {
+    test(`ig-session-inscrits-23 · Tiroir : « Supprimer l'inscription » désactivé hors période (${label})`, async ({
+      page,
+    }) => {
+      const backend = await openEnrolled(page, { session });
+      await row(page, 'Alice Martin').getByRole('button', { name: 'Fiche candidat' }).click();
+
+      // Même règle que le menu de la ligne (et que l'API) : pas de confirmation vouée à l'échec
+      const button = drawer(page).getByRole('button', { name: "Supprimer l'inscription" });
+      await expect(button).toBeDisabled();
+      await button.locator('..').hover();
+      await expect(page.getByRole('tooltip')).toHaveText(
+        "Possible uniquement pendant la période d'inscription (session ouverte, avant la date limite)."
+      );
+      expect(backend.find('DELETE', /\/api\/enrollment-sessions\//)).toBeUndefined();
+    });
+  }
+
+  test('ig-session-inscrits-23 · Tiroir : suppression refusée par l’API (message affiché)', async ({
     page,
   }) => {
     await openEnrolled(page, {
-      session: makeDetailSession({ status: 'LOCKED' }),
       overrides: [
         [
           /^\/api\/enrollment-sessions\/[^/]+$/,

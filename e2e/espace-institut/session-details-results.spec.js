@@ -4,6 +4,7 @@
 import { test, expect } from '@playwright/test';
 
 import { json } from '../support/api-mock';
+import { shortDate } from '../support/dates';
 import {
   USERS,
   apiError,
@@ -11,6 +12,7 @@ import {
   RESULTS_URL,
   makeEnrollment,
   makeDetailSession,
+  SESSION_DATES,
   makeScheduledExam,
   mockSessionBackend,
 } from '../support/factories-session-details';
@@ -110,7 +112,7 @@ test.describe('Résultats — affichage', () => {
     const banner = page.locator('.MuiCard-root').first();
     await expect(banner).toContainText('TCF Canada');
     await expect(banner).toContainText('B2');
-    await expect(banner).toContainText(/14 nov\.? 2026/i);
+    await expect(banner).toContainText(shortDate(SESSION_DATES.start));
     await expect(banner).toContainText('2 candidat(s)');
     await expect(banner).toContainText('Verrouillée');
   });

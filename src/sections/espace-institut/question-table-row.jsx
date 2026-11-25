@@ -47,11 +47,30 @@ const STATUS_LABELS = {
 
 // ----------------------------------------------------------------------
 
-export function QuestionTableRow({ question, canEdit, onView, onEdit, onRetire, onDelete }) {
+/**
+ * Ligne de la banque de questions.
+ * - canEdit : ADMIN ou TEACHER d'un institut propriétaire du test de la question ;
+ * - canDelete : ADMIN de l'institut propriétaire (brouillon jamais administré uniquement) ;
+ * - hideAssessment : masque la colonne « Test » (banque d'un seul test) ;
+ * - levelLabel : libellé du niveau quand l'API ne renvoie que son IRI.
+ */
+export function QuestionTableRow({
+  question,
+  canEdit,
+  canDelete,
+  hideAssessment = false,
+  levelLabel,
+  onView,
+  onEdit,
+  onPretest,
+  onRetire,
+  onDelete,
+}) {
   const popover = usePopover();
 
   const status = question.status || 'DRAFT';
   const type = question.type || question.questionType || 'mcq';
+  const deletable = canDelete && status === 'DRAFT' && !(question.timesAdministered > 0);
 
   return (
     <>
@@ -66,9 +85,9 @@ export function QuestionTableRow({ question, canEdit, onView, onEdit, onRetire, 
           </Label>
         </TableCell>
 
-        <TableCell>{question.assessment?.label || '-'}</TableCell>
+        {!hideAssessment && <TableCell>{question.assessment?.label || '-'}</TableCell>}
 
-        <TableCell>{question.level?.label || '-'}</TableCell>
+        <TableCell>{question.level?.label || levelLabel || '-'}</TableCell>
 
         <TableCell>
           <Label variant="soft" color={STATUS_COLORS[status] || 'default'}>
@@ -121,6 +140,19 @@ export function QuestionTableRow({ question, canEdit, onView, onEdit, onRetire, 
             </MenuItem>
           )}
 
+          {canEdit && status === 'DRAFT' && onPretest && (
+            <MenuItem
+              onClick={() => {
+                popover.onClose();
+                onPretest();
+              }}
+              sx={{ color: 'info.main' }}
+            >
+              <Iconify icon="solar:play-circle-bold" />
+              Passer en pré-test
+            </MenuItem>
+          )}
+
           {canEdit && status !== 'RETIRED' && (
             <MenuItem
               onClick={() => {
@@ -134,7 +166,7 @@ export function QuestionTableRow({ question, canEdit, onView, onEdit, onRetire, 
             </MenuItem>
           )}
 
-          {canEdit && status === 'DRAFT' && (
+          {deletable && (
             <MenuItem
               onClick={() => {
                 popover.onClose();

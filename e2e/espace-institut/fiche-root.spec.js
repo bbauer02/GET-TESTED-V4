@@ -65,12 +65,14 @@ test('ig-root-01 · La racine redirige vers la fiche (onglet Tableau de bord)', 
   );
 });
 
-test('ig-root-02 · Enseignant : redirigé vers la fiche puis « Accès refusé »', async ({ page }) => {
+test('ig-root-02 · Enseignant : redirigé vers ses sessions (pas de « Accès refusé »)', async ({
+  page,
+}) => {
   await mockFiche(page, { role: 'institute_teacher' });
   await page.goto(ROOT);
 
-  await expect(page).toHaveURL(route(`${ROOT}/fiche`));
-  await expectAccessDenied(page);
+  await expect(page).toHaveURL(route(`${ROOT}/sessions`));
+  await expect(page.getByRole('heading', { name: 'Accès refusé' })).toHaveCount(0);
 });
 
 for (const [role, visible] of Object.entries(NAV_BY_ROLE)) {

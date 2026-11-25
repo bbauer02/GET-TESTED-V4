@@ -95,6 +95,20 @@ export async function createInvoicePayment(invoiceId, { amount, paymentMethod })
   return res.data;
 }
 
+/**
+ * Paiement reçu (virement, autre…) enregistré et confirmé en un seul appel atomique
+ * (POST ?complete=1) ; la facture passe à PAID quand le total est couvert.
+ * L'API refuse un montant supérieur au reste à payer.
+ */
+export async function recordInvoicePayment(invoiceId, { amount, paymentMethod }) {
+  const res = await axios.post(
+    endpoints.invoice.payments(invoiceId),
+    { amount, paymentMethod },
+    { params: { complete: 1 } }
+  );
+  return res.data;
+}
+
 /** PENDING → COMPLETED ; la facture passe à PAID quand le total est couvert. */
 export async function completePayment(paymentId) {
   const res = await axios.patch(endpoints.payment.complete(paymentId), {}, MERGE_PATCH);

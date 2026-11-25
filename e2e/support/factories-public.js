@@ -1,6 +1,7 @@
 // Parcours public : simulation de l'API (visiteur non connecté ou connecté) et jeux de données
 // au format des réponses de l'API (sessions publiques, épreuves, tests, niveaux, statistiques).
 
+import { iso, inDays } from './dates';
 import { json, collection } from './api-mock';
 
 export { json, collection };
@@ -179,9 +180,10 @@ export function makePublicSession({
   assessment = ASSESSMENTS.delf,
   level = LEVELS.b1,
   status = 'OPEN',
-  start = '2026-12-05T09:00:00+01:00',
-  end = '2026-12-05T17:00:00+01:00',
-  limitDateSubscribe = '2026-11-28T23:59:00+01:00',
+  // Dates relatives au jour d'exécution : la session reste à venir et ouverte aux inscriptions
+  start = iso(inDays(20, 9)),
+  end = iso(inDays(20, 17)),
+  limitDateSubscribe = iso(inDays(7, 23, 59)),
   placesAvailable = 20,
   enrollmentsCount = 4,
   exams = [EXAMS.ce, EXAMS.eo, EXAMS.cert],

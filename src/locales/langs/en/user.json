@@ -18,7 +18,7 @@
   "quick_edit_title": "Quick Edit",
   "account_disabled_alert": "The account is disabled",
   "switch_active_title": "Active account",
-  "switch_active_description": "Disable the user account",
+  "switch_active_description": "A deactivated account can no longer sign in to the platform.",
   "switch_verified_title": "Email verified",
   "switch_verified_description": "The user's email has been verified",
   "role_user": "User",
@@ -73,5 +73,6 @@
   "activate_button": "Reactivate",
   "deactivate_button": "Deactivate",
   "activate_success": "Account reactivated.",
-  "deactivate_success": "Account deactivated."
+  "deactivate_success": "Account deactivated.",
+  "self_edit_hint": "You cannot deactivate your own account or change your own role."
 }

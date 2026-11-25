@@ -90,17 +90,31 @@ function isDayInRange(day, start, end) {
   return true;
 }
 
+// Libellés traduits des rôles d'institut (sélecteur d'examinateurs)
+const ROLE_LABEL_KEYS = {
+  ADMIN: 'role_admin',
+  STAFF: 'role_staff',
+  TEACHER: 'role_teacher',
+};
+
 // ----------------------------------------------------------------------
 
-export function SessionScheduledExams({ session, membres, onMutate }) {
+export function SessionScheduledExams({ session, membres, membershipRole: membershipRoleProp, onMutate }) {
   const { t } = useTranslate('institute_space');
   const { t: tm } = useTranslate('session_management');
   const currentInstitute = useCurrentInstitute();
 
+  // Droits par rôle (mêmes règles que l'API) : la planification (ajout, modification, examinateurs,
+  // suppression) revient à l'administration et au personnel ; la composition du sujet aux
+  // administrateurs et aux enseignants.
+  const membershipRole = membershipRoleProp ?? currentInstitute?.membershipRole;
+  const canPlan = membershipRole === 'ADMIN' || membershipRole === 'STAFF';
+  const canCompose = membershipRole === 'ADMIN' || membershipRole === 'TEACHER';
+
   const scheduledExams = session.scheduledExams || [];
-  const canEdit = session.status === 'DRAFT' || session.status === 'OPEN';
-  const canEditExaminators = session.status !== 'CANCELLED';
-  const canDelete = session.status === 'DRAFT';
+  const canEdit = canPlan && (session.status === 'DRAFT' || session.status === 'OPEN');
+  const canEditExaminators = canPlan && session.status !== 'CANCELLED';
+  const canDelete = canPlan && session.status === 'DRAFT';
 
   const instituteId = toId(session.institute) || currentInstitute?.id;
   const { institute } = useGetInstituteFiche(instituteId);
@@ -207,8 +221,9 @@ export function SessionScheduledExams({ session, membres, onMutate }) {
     }
   }, [examToDelete, confirmDelete, onMutate, tm]);
 
+  // Carte « à planifier » : seulement pour ceux qui peuvent planifier
   const showPlanningCard =
-    missingRequiredExams.length > 0 || (canEdit && availableOptionalExams.length > 0);
+    canPlan && (missingRequiredExams.length > 0 || (canEdit && availableOptionalExams.length > 0));
 
   const renderExamToSchedule = (exam, isOptional) => (
     <Stack
@@ -337,6 +352,7 @@ export function SessionScheduledExams({ session, membres, onMutate }) {
               canEdit={canEdit}
               canEditExaminators={canEditExaminators}
               canDelete={canDelete}
+              canCompose={canCompose}
               onEdit={() => handleEdit(se)}
               onDelete={() => handleAskDelete(se)}
             />
@@ -396,12 +412,20 @@ export function SessionScheduledExams({ session, membres, onMutate }) {
 
 // ----------------------------------------------------------------------
 
-function ScheduledExamCard({ scheduledExam, canEdit, canEditExaminators, canDelete, onEdit, onDelete }) {
+function ScheduledExamCard({
+  scheduledExam,
+  canEdit,
+  canEditExaminators,
+  canDelete,
+  canCompose,
+  onEdit,
+  onDelete,
+}) {
   const { t } = useTranslate('institute_space');
   const popover = usePopover();
   const router = useRouter();
   const se = scheduledExam;
-  const showMenu = canEdit || canDelete || (!canEdit && canEditExaminators);
+  const showMenu = canCompose || canEdit || canDelete || canEditExaminators;
 
   const addressText = formatAddress(se.address || se.examCenter?.address);
 
@@ -502,15 +526,17 @@ function ScheduledExamCard({ scheduledExam, canEdit, canEditExaminators, canDele
 
       <CustomPopover open={popover.open} anchorEl={popover.anchorEl} onClose={popover.onClose}>
         <MenuList>
-          <MenuItem
-            onClick={() => {
-              popover.onClose();
-              router.push(paths.dashboard.espaceInstitut.subjectCompose(se.id));
-            }}
-          >
-            <Iconify icon="solar:document-add-bold" />
-            {t('compose_subject')}
-          </MenuItem>
+          {canCompose && (
+            <MenuItem
+              onClick={() => {
+                popover.onClose();
+                router.push(paths.dashboard.espaceInstitut.subjectCompose(se.id));
+              }}
+            >
+              <Iconify icon="solar:document-add-bold" />
+              {t('compose_subject')}
+            </MenuItem>
+          )}
           {(canEdit || canEditExaminators) && (
             <MenuItem
               onClick={() => {
@@ -974,7 +1000,9 @@ function ScheduledExamFormDialog({
                     <Box>
                       <Typography variant="subtitle2">{name}</Typography>
                       <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                        {option.role} {u.email && `· ${u.email}`}
+                        {[ROLE_LABEL_KEYS[option.role] ? t(ROLE_LABEL_KEYS[option.role]) : option.role, u.email]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </Typography>
                     </Box>
                   </li>

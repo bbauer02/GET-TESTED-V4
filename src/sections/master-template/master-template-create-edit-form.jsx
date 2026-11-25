@@ -1,6 +1,7 @@
 'use client';
 
 import { z } from 'zod';
+import { mutate } from 'swr';
 import { toast } from 'sonner';
 import { useForm } from 'react-hook-form';
 import { useMemo, useEffect } from 'react';
@@ -28,7 +29,7 @@ import { getErrorMessage } from 'src/auth/utils/error-message';
 // ----------------------------------------------------------------------
 
 const MasterTemplateSchema = z.object({
-  label: z.string().min(1, { message: 'Le nom est requis' }),
+  label: z.string().trim().min(1, { message: 'Le nom est requis' }),
   documentType: z.string().min(1, { message: 'Le type est requis' }),
   content: z.string().min(1, { message: 'Le contenu est requis' }),
 });
@@ -44,9 +45,10 @@ export function MasterTemplateCreateEditForm({ currentTemplate }) {
   const defaultValues = useMemo(
     () => ({
       label: currentTemplate?.label || '',
-      documentType: currentTemplate?.documentType?.['@id'] || currentTemplate?.documentType?.id
-        ? `/api/document-types/${currentTemplate.documentType.id}`
-        : '',
+      documentType:
+        currentTemplate?.documentType?.['@id'] || currentTemplate?.documentType?.id
+          ? `/api/document-types/${currentTemplate.documentType.id}`
+          : '',
       content: currentTemplate?.content || '',
     }),
     [currentTemplate]
@@ -68,9 +70,10 @@ export function MasterTemplateCreateEditForm({ currentTemplate }) {
     if (currentTemplate) {
       reset({
         label: currentTemplate.label || '',
-        documentType: currentTemplate.documentType?.['@id'] || currentTemplate.documentType?.id
-          ? `/api/document-types/${currentTemplate.documentType.id}`
-          : '',
+        documentType:
+          currentTemplate.documentType?.['@id'] || currentTemplate.documentType?.id
+            ? `/api/document-types/${currentTemplate.documentType.id}`
+            : '',
         content: currentTemplate.content || '',
       });
     }
@@ -88,6 +91,12 @@ export function MasterTemplateCreateEditForm({ currentTemplate }) {
       } else {
         await axiosInstance.post(endpoints.documentTemplate.masterCreate, data);
         toast.success('Modèle maître créé !');
+      }
+
+      // Liste et détail revalidés : sinon l'édition suivante repartirait des anciennes valeurs
+      await mutate(endpoints.documentTemplate.masterList);
+      if (isEdit) {
+        await mutate(`${endpoints.documentTemplate.details}/${currentTemplate.id}`);
       }
       router.push(paths.dashboard.masterTemplate.root);
     } catch (error) {

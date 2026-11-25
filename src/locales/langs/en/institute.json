@@ -76,5 +76,8 @@
   "label_admin_email": "Administrator email",
   "admin_fields_required": "Fill in first name, last name and email (or leave all three empty).",
   "admin_invite_success": "Invitation sent to {{email}}.",
-  "admin_invite_error": "Institute created, but the administrator invitation failed: {{message}}"
+  "admin_invite_error": "Institute created, but the administrator invitation failed: {{message}}",
+  "not_found_title": "Institute not found",
+  "not_found_description": "This institute does not exist or has been deleted.",
+  "back_to_list": "Back to list"
 }

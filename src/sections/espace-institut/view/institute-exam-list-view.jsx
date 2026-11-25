@@ -24,6 +24,7 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import {
@@ -34,10 +35,12 @@ import {
 
 import { useCurrentInstitute } from 'src/auth/hooks';
 
+import { isAssessmentOwner } from '../utils/assessment-ownership';
+
 // ----------------------------------------------------------------------
 
 const TABLE_HEAD = [
-  { id: 'label', label: 'Label' },
+  { id: 'label', label: 'Libellé' },
   { id: 'level', label: 'Niveau', width: 160 },
   { id: 'isWritten', label: 'Écrit', width: 80 },
   { id: 'isOption', label: 'Option', width: 80 },
@@ -61,7 +64,7 @@ export function InstituteExamListView() {
   const { id: assessmentId } = useParams();
   const currentInstitute = useCurrentInstitute();
 
-  const { assessment, assessmentLoading } = useGetAssessment(assessmentId);
+  const { assessment, assessmentLoading, assessmentError } = useGetAssessment(assessmentId);
   const { exams, examsLoading, examsEmpty } = useGetAssessmentExams(assessmentId);
   const { levels } = useGetLevels();
 
@@ -88,6 +91,31 @@ export function InstituteExamListView() {
     );
   }
 
+  if (assessmentError || !assessment) {
+    return (
+      <DashboardContent>
+        <LoadErrorContent
+          error={assessmentError}
+          title="Test introuvable"
+          action={
+            <Button
+              component={RouterLink}
+              href={paths.dashboard.espaceInstitut.assessments}
+              variant="outlined"
+              color="inherit"
+              sx={{ mt: 2 }}
+            >
+              Retour aux tests
+            </Button>
+          }
+        />
+      </DashboardContent>
+    );
+  }
+
+  // Test sous licence ou interne : lecture seule (l'API refuse création et modification)
+  const canEdit = isAssessmentOwner(assessment, currentInstitute?.id);
+
   const dataSliced = exams.slice(
     table.page * table.rowsPerPage,
     table.page * table.rowsPerPage + table.rowsPerPage
@@ -105,14 +133,16 @@ export function InstituteExamListView() {
           { name: 'Épreuves' },
         ]}
         action={
-          <Button
-            component={RouterLink}
-            href={paths.dashboard.espaceInstitut.examNew(assessmentId)}
-            variant="contained"
-            startIcon={<Iconify icon="mingcute:add-line" />}
-          >
-            Nouvel exam
-          </Button>
+          canEdit ? (
+            <Button
+              component={RouterLink}
+              href={paths.dashboard.espaceInstitut.examNew(assessmentId)}
+              variant="contained"
+              startIcon={<Iconify icon="mingcute:add-line" />}
+            >
+              Nouvelle épreuve
+            </Button>
+          ) : null
         }
         sx={{ mb: { xs: 3, md: 5 } }}
       />
@@ -151,15 +181,17 @@ export function InstituteExamListView() {
                       <TableCell>{exam.duration ? `${exam.duration} min` : '-'}</TableCell>
                       <TableCell>{formatPrice(exam.price)}</TableCell>
                       <TableCell>
-                        <Tooltip title="Modifier">
-                          <IconButton
-                            component={RouterLink}
-                            href={paths.dashboard.espaceInstitut.examEdit(assessmentId, exam.id)}
-                            size="small"
-                          >
-                            <Iconify icon="solar:pen-bold" />
-                          </IconButton>
-                        </Tooltip>
+                        {canEdit && (
+                          <Tooltip title="Modifier">
+                            <IconButton
+                              component={RouterLink}
+                              href={paths.dashboard.espaceInstitut.examEdit(assessmentId, exam.id)}
+                              size="small"
+                            >
+                              <Iconify icon="solar:pen-bold" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))

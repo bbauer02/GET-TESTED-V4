@@ -77,6 +77,16 @@ export function DashboardLayout({ sx, cssVars, children, slotProps, layoutQuery 
     })
   );
 
+  // Recherche du menu : uniquement les entrées que le rôle de l'utilisateur peut voir
+  const searchNavData = filteredNavData
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) => !canDisplayItemByRole(item.allowedRoles, item.excludedRoles)
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+
   const renderHeader = () => {
     const headerSlotProps = {
       container: {
@@ -147,7 +157,7 @@ export function DashboardLayout({ sx, cssVars, children, slotProps, layoutQuery 
       rightArea: (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0, sm: 0.75 } }}>
           {/** @slot Searchbar */}
-          <Searchbar data={filteredNavData} />
+          <Searchbar data={searchNavData} />
 
           {/** @slot Language popover */}
           <LanguagePopover data={allLangs} />

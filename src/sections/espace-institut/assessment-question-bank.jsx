@@ -1,5 +1,6 @@
 'use client';
 
+import Papa from 'papaparse';
 import { toast } from 'sonner';
 import { varAlpha } from 'minimal-shared/utils';
 import { useBoolean } from 'minimal-shared/hooks';
@@ -21,6 +22,7 @@ import MenuItem from '@mui/material/MenuItem';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import InputLabel from '@mui/material/InputLabel';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -34,8 +36,8 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
-import { useGetQuestions } from 'src/actions/questions';
 import axiosInstance, { endpoints } from 'src/lib/axios';
+import { retireQuestion, pretestQuestion, useGetQuestions } from 'src/actions/questions';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -45,13 +47,14 @@ import { ConfirmDialog } from 'src/components/custom-dialog';
 import { useTable, TableHeadCustom, TablePaginationCustom } from 'src/components/table';
 
 import { useCurrentInstitute } from 'src/auth/hooks';
+import { getErrorMessage } from 'src/auth/utils/error-message';
 
 import { QuestionTableRow } from './question-table-row';
 
 // ----------------------------------------------------------------------
 
 const TABLE_HEAD = [
-  { id: 'label', label: 'Label' },
+  { id: 'label', label: 'Libellé' },
   { id: 'type', label: 'Type', width: 140 },
   { id: 'level', label: 'Niveau', width: 120 },
   { id: 'status', label: 'Statut', width: 120 },
@@ -64,7 +67,7 @@ const TABLE_HEAD = [
 const STATUS_OPTIONS = [
   { value: 'all', label: 'Tous' },
   { value: 'DRAFT', label: 'Brouillon' },
-  { value: 'PRETESTING', label: 'Pre-test' },
+  { value: 'PRETESTING', label: 'Pré-test' },
   { value: 'CALIBRATED', label: 'Calibrée' },
   { value: 'RETIRED', label: 'Retirée' },
 ];
@@ -87,15 +90,36 @@ const STATUS_COLORS = {
 
 // ----------------------------------------------------------------------
 
-export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
+function getLevelKey(level) {
+  if (!level) return null;
+  if (typeof level === 'string') return level.split('/').pop();
+  return level.id || level['@id']?.split('/').pop() || null;
+}
+
+// ----------------------------------------------------------------------
+
+/**
+ * Banque de questions d'un test.
+ * canEdit : l'institut courant est propriétaire du test (sinon lecture seule, test sous licence).
+ */
+export function AssessmentQuestionBank({ assessmentId, assessmentLevels, canEdit = false }) {
   const table = useTable();
   const router = useRouter();
   const currentInstitute = useCurrentInstitute();
 
-  const isInstituteAdmin =
-    currentInstitute?.membershipRole === 'ADMIN' || currentInstitute?.membershipRole === 'STAFF';
-  const isTeacher = currentInstitute?.membershipRole === 'TEACHER';
-  const canManage = isInstituteAdmin || isTeacher;
+  // Droits API (QuestionVoter) : ADMIN ou TEACHER pour créer / modifier, ADMIN pour supprimer
+  const role = currentInstitute?.membershipRole;
+  const canManage = canEdit && (role === 'ADMIN' || role === 'TEACHER');
+  const canDelete = canEdit && role === 'ADMIN';
+
+  // Libellés des niveaux (l'API renvoie le niveau d'une question sous forme d'IRI)
+  const levelLabelById = useMemo(() => {
+    const map = {};
+    (assessmentLevels || []).forEach((l) => {
+      map[getLevelKey(l)] = l.label || l.ref;
+    });
+    return map;
+  }, [assessmentLevels]);
 
   // Filters state
   const [levelTab, setLevelTab] = useState('all');
@@ -108,7 +132,10 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
   // Confirm dialog state
   const confirmRetire = useBoolean();
   const confirmDelete = useBoolean();
+  const confirmPretest = useBoolean();
   const [selectedQuestion, setSelectedQuestion] = useState(null);
+  const [retireReason, setRetireReason] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
 
   // Fetch questions for this assessment
   const { questions, questionsLoading, questionsMutate } = useGetQuestions({
@@ -120,12 +147,9 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
   const levelTabs = useMemo(() => {
     const tabs = [{ value: 'all', label: 'Tous', count: questions.length }];
     (assessmentLevels || []).forEach((level) => {
-      const levelId = level.id || level['@id'];
+      const levelId = getLevelKey(level);
       const levelLabel = level.label || level.ref || '?';
-      const count = questions.filter((q) => {
-        const qLevelId = q.level?.id || q.level?.['@id'] || q.level;
-        return qLevelId === levelId || qLevelId === `/api/levels/${levelId}`;
-      }).length;
+      const count = questions.filter((q) => getLevelKey(q.level) === levelId).length;
       tabs.push({ value: levelId, label: levelLabel, count });
     });
     return tabs;
@@ -135,10 +159,7 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
 
   const questionsForLevel = useMemo(() => {
     if (levelTab === 'all') return questions;
-    return questions.filter((q) => {
-      const qLevelId = q.level?.id || q.level?.['@id'] || q.level;
-      return qLevelId === levelTab || qLevelId === `/api/levels/${levelTab}`;
-    });
+    return questions.filter((q) => getLevelKey(q.level) === levelTab);
   }, [questions, levelTab]);
 
   const levelStats = useMemo(
@@ -203,32 +224,54 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
     [table]
   );
 
-  // Actions
+  // Actions (opérations API dédiées pour le statut)
   const handleRetire = useCallback(async () => {
     if (!selectedQuestion) return;
+    setActionLoading(true);
     try {
       const qId = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
-      await axiosInstance.patch(`/api/questions/${qId}`, { status: 'RETIRED' });
-      toast.success('Question retirée avec succès');
+      await retireQuestion(qId, retireReason.trim());
+      toast.success('Question retirée');
       questionsMutate();
     } catch (error) {
-      toast.error(error.message || 'Erreur lors du retrait');
+      toast.error(getErrorMessage(error, 'Le retrait de la question a échoué.'));
     } finally {
+      setActionLoading(false);
       confirmRetire.onFalse();
       setSelectedQuestion(null);
+      setRetireReason('');
     }
-  }, [selectedQuestion, questionsMutate, confirmRetire]);
+  }, [selectedQuestion, retireReason, questionsMutate, confirmRetire]);
+
+  const handlePretest = useCallback(async () => {
+    if (!selectedQuestion) return;
+    setActionLoading(true);
+    try {
+      const qId = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
+      await pretestQuestion(qId);
+      toast.success('Question passée en pré-test : elle peut désormais être ajoutée aux sujets');
+      questionsMutate();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Le passage en pré-test a échoué.'));
+    } finally {
+      setActionLoading(false);
+      confirmPretest.onFalse();
+      setSelectedQuestion(null);
+    }
+  }, [selectedQuestion, questionsMutate, confirmPretest]);
 
   const handleDelete = useCallback(async () => {
     if (!selectedQuestion) return;
+    setActionLoading(true);
     try {
       const qId = selectedQuestion.id || selectedQuestion['@id']?.split('/').pop();
       await axiosInstance.delete(`/api/questions/${qId}`);
-      toast.success('Question supprimée avec succès');
+      toast.success('Question supprimée');
       questionsMutate();
     } catch (error) {
-      toast.error(error.message || 'Erreur lors de la suppression');
+      toast.error(getErrorMessage(error, 'La suppression de la question a échoué.'));
     } finally {
+      setActionLoading(false);
       confirmDelete.onFalse();
       setSelectedQuestion(null);
     }
@@ -288,7 +331,7 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
             variant="soft"
           />
           <Chip
-            label={`${levelStats.PRETESTING} pre-test`}
+            label={`${levelStats.PRETESTING} pré-test`}
             size="small"
             color="warning"
             variant="soft"
@@ -409,12 +452,19 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
                       key={question.id || question['@id']}
                       question={question}
                       canEdit={canManage}
+                      canDelete={canDelete}
+                      hideAssessment
+                      levelLabel={levelLabelById[getLevelKey(question.level)]}
                       onView={() =>
                         router.push(paths.dashboard.espaceInstitut.questionView(question.id))
                       }
                       onEdit={() =>
                         router.push(paths.dashboard.espaceInstitut.questionEdit(question.id))
                       }
+                      onPretest={() => {
+                        setSelectedQuestion(question);
+                        confirmPretest.onTrue();
+                      }}
                       onRetire={() => {
                         setSelectedQuestion(question);
                         confirmRetire.onTrue();
@@ -440,14 +490,55 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
         />
       </Card>
 
+      {/* ---- Confirm Pretest ---- */}
+      <ConfirmDialog
+        open={confirmPretest.value}
+        onClose={confirmPretest.onFalse}
+        title="Passer en pré-test"
+        content={`La question « ${selectedQuestion?.label || ''} » pourra être ajoutée aux sujets pour être calibrée. Elle reste modifiable tant qu'elle n'est pas calibrée.`}
+        action={
+          <Button
+            variant="contained"
+            color="info"
+            onClick={handlePretest}
+            disabled={actionLoading}
+          >
+            Passer en pré-test
+          </Button>
+        }
+      />
+
       {/* ---- Confirm Retire ---- */}
       <ConfirmDialog
         open={confirmRetire.value}
-        onClose={confirmRetire.onFalse}
+        onClose={() => {
+          confirmRetire.onFalse();
+          setRetireReason('');
+        }}
         title="Retirer la question"
-        content={`Voulez-vous vraiment retirer la question "${selectedQuestion?.label || ''}" ? Elle ne sera plus utilisée dans les futurs sujets.`}
+        content={
+          <Stack spacing={2}>
+            <Typography variant="body2">
+              Voulez-vous vraiment retirer la question « {selectedQuestion?.label || ''} » ? Elle
+              ne sera plus proposée dans les futurs sujets ni en entraînement.
+            </Typography>
+            <TextField
+              label="Motif du retrait (facultatif)"
+              value={retireReason}
+              onChange={(e) => setRetireReason(e.target.value)}
+              size="small"
+              fullWidth
+              slotProps={{ htmlInput: { maxLength: 255 } }}
+            />
+          </Stack>
+        }
         action={
-          <Button variant="contained" color="warning" onClick={handleRetire}>
+          <Button
+            variant="contained"
+            color="warning"
+            onClick={handleRetire}
+            disabled={actionLoading}
+          >
             Retirer
           </Button>
         }
@@ -458,9 +549,14 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
         open={confirmDelete.value}
         onClose={confirmDelete.onFalse}
         title="Supprimer la question"
-        content={`Voulez-vous vraiment supprimer la question "${selectedQuestion?.label || ''}" ? Cette action est irréversible.`}
+        content={`Voulez-vous vraiment supprimer la question « ${selectedQuestion?.label || ''} » ? Cette action est irréversible.`}
         action={
-          <Button variant="contained" color="error" onClick={handleDelete}>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={handleDelete}
+            disabled={actionLoading}
+          >
             Supprimer
           </Button>
         }
@@ -482,62 +578,58 @@ export function AssessmentQuestionBank({ assessmentId, assessmentLevels }) {
 // CSV Parser Utilities
 // ======================================================================
 
-function parseCSVLine(line) {
-  const result = [];
-  let current = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    if (char === '"') {
-      if (inQuotes && i + 1 < line.length && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (char === ',' && !inQuotes) {
-      result.push(current);
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  result.push(current);
-  return result;
+function findLevel(assessmentLevels, value) {
+  const v = (value || '').trim().toLowerCase();
+  if (!v) return null;
+  return (
+    (assessmentLevels || []).find(
+      (l) => (l.label || '').toLowerCase() === v || (l.ref || '').toLowerCase() === v
+    ) || null
+  );
 }
 
-function parseCsv(text) {
-  const lines = text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+// Papa.parse : détection automatique du séparateur (« , » ou « ; » d'Excel), champs multilignes
+function parseCsv(text, assessmentLevels) {
+  const result = Papa.parse(text.replace(/^\uFEFF/, ''), {
+    header: true,
+    skipEmptyLines: 'greedy',
+    transformHeader: (h) => h.trim(),
+  });
 
-  if (lines.length < 2) {
+  const rows = (result.data || []).map((raw) => {
+    const row = {};
+    Object.entries(raw).forEach(([key, value]) => {
+      row[key] = typeof value === 'string' ? value.trim() : '';
+    });
+    return row;
+  });
+
+  if (rows.length === 0) {
     return { rows: [], errors: ["Le fichier est vide ou ne contient que l'en-tête"] };
   }
 
-  const header = parseCSVLine(lines[0]);
-  const rows = [];
   const errors = [];
-
   const VALID_TYPES = ['mcq', 'fill_blank', 'highlight', 'ordering', 'matching'];
+  const hasLevels = (assessmentLevels || []).length > 0;
 
-  for (let i = 1; i < lines.length; i += 1) {
-    const values = parseCSVLine(lines[i]);
-    const row = {};
-    header.forEach((h, idx) => {
-      row[h.trim()] = values[idx]?.trim() || '';
-    });
-
-    if (!row.type) errors.push(`Ligne ${i + 1}: type manquant`);
+  rows.forEach((row, index) => {
+    const line = index + 2;
+    if (!row.type) errors.push(`Ligne ${line} : type manquant`);
     else if (!VALID_TYPES.includes(row.type))
-      errors.push(`Ligne ${i + 1}: type inconnu "${row.type}"`);
-    if (!row.label) errors.push(`Ligne ${i + 1}: label manquant`);
-    if (!row.text) errors.push(`Ligne ${i + 1}: text manquant`);
-
-    rows.push(row);
-  }
+      errors.push(`Ligne ${line} : type inconnu « ${row.type} »`);
+    if (!row.label) errors.push(`Ligne ${line} : libellé manquant`);
+    if (!row.text) errors.push(`Ligne ${line} : énoncé manquant`);
+    if (hasLevels && !findLevel(assessmentLevels, row.level)) {
+      errors.push(
+        row.level
+          ? `Ligne ${line} : niveau introuvable « ${row.level} »`
+          : `Ligne ${line} : niveau manquant`
+      );
+    }
+    if (row.maxPoints && !(parseFloat(row.maxPoints) > 0)) {
+      errors.push(`Ligne ${line} : les points doivent être un nombre positif`);
+    }
+  });
 
   return { rows, errors };
 }
@@ -554,9 +646,7 @@ function getEndpointForType(type) {
 }
 
 function buildPayload(row, assessmentId, assessmentLevels) {
-  const level = (assessmentLevels || []).find(
-    (l) => l.label === row.level || l.ref === row.level
-  );
+  const level = findLevel(assessmentLevels, row.level);
   const levelIri = level ? level['@id'] || `/api/levels/${level.id}` : null;
 
   const base = {
@@ -574,11 +664,12 @@ function buildPayload(row, assessmentId, assessmentLevels) {
     case 'mcq': {
       const choices = (row.answer_data || '')
         .split(';')
-        .map((pair, idx) => {
+        .map((pair) => {
           const [text, weight] = pair.split(':');
-          return { text: text?.trim() || '', weight: parseFloat(weight) || 0, position: idx };
+          return { text: text?.trim() || '', weight: parseFloat(weight) || 0 };
         })
-        .filter((c) => c.text);
+        .filter((c) => c.text)
+        .map((c, idx) => ({ ...c, position: idx }));
       return { ...base, isMultipleAnswer: false, shuffleChoices: true, choices };
     }
 
@@ -599,26 +690,21 @@ function buildPayload(row, assessmentId, assessmentLevels) {
     case 'ordering': {
       const items = (row.answer_data || '')
         .split(';')
-        .map((text, idx) => ({
-          text: text.trim(),
-          correctPosition: idx,
-        }))
-        .filter((it) => it.text);
+        .map((text) => text.trim())
+        .filter(Boolean)
+        .map((text, idx) => ({ text, correctPosition: idx }));
       return { ...base, shuffleOnDisplay: true, orderingItems: items };
     }
 
     case 'matching': {
       const pairs = (row.answer_data || '')
         .split(';')
-        .map((pair, idx) => {
+        .map((pair) => {
           const [left, right] = pair.split(':');
-          return {
-            leftText: left?.trim() || '',
-            rightText: right?.trim() || '',
-            position: idx,
-          };
+          return { leftText: left?.trim() || '', rightText: right?.trim() || '' };
         })
-        .filter((p) => p.leftText && p.rightText);
+        .filter((p) => p.leftText && p.rightText)
+        .map((p, idx) => ({ ...p, position: idx }));
       return { ...base, shuffleOnDisplay: true, matchingPairs: pairs };
     }
 
@@ -644,12 +730,13 @@ function buildPayload(row, assessmentId, assessmentLevels) {
 
 function downloadTemplate() {
   const template = `type,label,text,instruction,duration,maxPoints,level,skills,answer_data
-mcq,"Exemple QCM","Quelle est la capitale de la France ?","Choisissez la bonne reponse",60,1,B1,"geographie","Paris:1;Lyon:0;Marseille:0;Bordeaux:0"
-fill_blank,"Exemple Texte a trous","Le ___ est la capitale de la France.","Completez le texte",30,1,A2,"geographie","Paris|paris"
-ordering,"Exemple Ordonnancement","Remettez ces villes dans l'ordre alphabetique","Classez du premier au dernier",45,1,A1,"vocabulaire","Bordeaux;Lyon;Marseille;Paris"
-matching,"Exemple Appariement","Associez chaque pays a sa capitale","Reliez les paires",60,2,B1,"geographie","France:Paris;Allemagne:Berlin;Espagne:Madrid"`;
+mcq,"Exemple QCM","Quelle est la capitale de la France ?","Choisissez la bonne réponse",60,1,B1,"géographie","Paris:1;Lyon:0;Marseille:0;Bordeaux:0"
+fill_blank,"Exemple Texte à trous","Le ___ est la capitale de la France.","Complétez le texte",30,1,A2,"géographie","Paris|paris"
+ordering,"Exemple Ordonnancement","Remettez ces villes dans l'ordre alphabétique","Classez du premier au dernier",45,1,A1,"vocabulaire","Bordeaux;Lyon;Marseille;Paris"
+matching,"Exemple Appariement","Associez chaque pays à sa capitale","Reliez les paires",60,2,B1,"géographie","France:Paris;Allemagne:Berlin;Espagne:Madrid"`;
 
-  const blob = new Blob([template], { type: 'text/csv;charset=utf-8;' });
+  // BOM UTF-8 : Excel ouvre le fichier avec les accents corrects
+  const blob = new Blob(['\uFEFF', template], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -678,21 +765,26 @@ function ImportCsvDialog({ open, onClose, assessmentId, assessmentLevels, onSucc
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
 
-  const handleFileChange = useCallback((event) => {
-    const f = event.target.files[0];
-    if (!f) return;
-    setFile(f);
-    setImportErrors([]);
+  const handleFileChange = useCallback(
+    (event) => {
+      const f = event.target.files[0];
+      // Vider la valeur : choisir à nouveau le même fichier (corrigé) redéclenche onChange
+      event.target.value = '';
+      if (!f) return;
+      setFile(f);
+      setImportErrors([]);
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target.result;
-      const result = parseCsv(text);
-      setParsed(result.rows);
-      setErrors(result.errors);
-    };
-    reader.readAsText(f);
-  }, []);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const text = e.target.result;
+        const result = parseCsv(text, assessmentLevels);
+        setParsed(result.rows);
+        setErrors(result.errors);
+      };
+      reader.readAsText(f);
+    },
+    [assessmentLevels]
+  );
 
   const handleImport = useCallback(async () => {
     setImporting(true);
@@ -708,7 +800,7 @@ function ImportCsvDialog({ open, onClose, assessmentId, assessmentLevels, onSucc
         const payload = buildPayload(row, assessmentId, assessmentLevels);
         await axiosInstance.post(endpoint, payload);
       } catch (err) {
-        errs.push({ row: i + 1, error: err?.response?.data?.['hydra:description'] || err.message || 'Erreur inconnue' });
+        errs.push({ row: i + 2, error: getErrorMessage(err) });
       }
       setProgress({ done: i + 1, total: parsed.length });
     }
@@ -860,7 +952,7 @@ function ImportCsvDialog({ open, onClose, assessmentId, assessmentLevels, onSucc
                   <TableRow>
                     <TableCell sx={{ fontWeight: 'bold', minWidth: 40 }}>#</TableCell>
                     <TableCell sx={{ fontWeight: 'bold', minWidth: 100 }}>Type</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', minWidth: 150 }}>Label</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', minWidth: 150 }}>Libellé</TableCell>
                     <TableCell sx={{ fontWeight: 'bold', minWidth: 80 }}>Niveau</TableCell>
                     <TableCell sx={{ fontWeight: 'bold', minWidth: 60 }}>Points</TableCell>
                     <TableCell sx={{ fontWeight: 'bold', minWidth: 200 }}>answer_data</TableCell>

@@ -591,12 +591,21 @@ export function InstituteSessionDetailsView() {
 
       {/* ---- Tab: Épreuves ---- */}
       {currentTab === 'exams' && (
-        <SessionScheduledExams session={session} membres={membres} onMutate={sessionMutate} />
+        <SessionScheduledExams
+          session={session}
+          membres={membres}
+          membershipRole={currentInstitute?.membershipRole}
+          onMutate={sessionMutate}
+        />
       )}
 
       {/* ---- Tab: Documents ---- */}
       {currentTab === 'documents' && (
-        <SessionDocumentPublications session={session} onMutate={sessionMutate} />
+        <SessionDocumentPublications
+          session={session}
+          membershipRole={currentInstitute?.membershipRole}
+          onMutate={sessionMutate}
+        />
       )}
 
       {/* ---- Tab: Inscrits ---- */}

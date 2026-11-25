@@ -15,6 +15,7 @@ import InputAdornment from '@mui/material/InputAdornment';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
+import { RouterLink } from 'src/routes/components';
 import { useRouter, useSearchParams } from 'src/routes/hooks';
 
 import { useTranslate } from 'src/locales';
@@ -104,7 +105,7 @@ export function JwtSetPasswordView() {
       router.push(paths.auth.jwt.signIn);
     } catch (error) {
       console.error(error);
-      setErrorMessage(getErrorMessage(error));
+      setErrorMessage(getErrorMessage(error, t('set_password_error')));
     }
   });
 
@@ -170,6 +171,30 @@ export function JwtSetPasswordView() {
         <CircularProgress />
         <Box sx={{ typography: 'body2', color: 'text.secondary' }}>{t('set_password_loading')}</Box>
       </Box>
+    );
+  }
+
+  // Lien déjà utilisé (compte activé) : pas de formulaire, renvoi vers la connexion
+  if (invitation?.alreadyAccepted) {
+    return (
+      <>
+        <FormHead
+          icon={<Iconify icon="solar:check-circle-bold" width={64} sx={{ color: 'info.main' }} />}
+          title={t('set_password_already_title')}
+          description={t('set_password_already_description')}
+        />
+
+        <Button
+          fullWidth
+          size="large"
+          color="inherit"
+          variant="contained"
+          component={RouterLink}
+          href={paths.auth.jwt.signIn}
+        >
+          {t('sign_up_sign_in_link')}
+        </Button>
+      </>
     );
   }
 

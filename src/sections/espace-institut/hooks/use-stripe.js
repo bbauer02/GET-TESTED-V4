@@ -14,6 +14,21 @@ const swrOptions = {
 
 // ----------------------------------------------------------------------
 
+/**
+ * Message lisible d'une erreur Stripe : celui de l'API (en français) quand il existe,
+ * sinon le texte de repli (les messages techniques d'axios restent dans la console).
+ */
+export function getStripeErrorMessage(error, fallback) {
+  if (error?.apiMessage) return error.apiMessage;
+  const message = error?.message;
+  if (message && error?.status && error.status < 500 && !/^Request failed/i.test(message)) {
+    return message;
+  }
+  return fallback;
+}
+
+// ----------------------------------------------------------------------
+
 export function useStripeStatus(instituteId) {
   const url = instituteId ? endpoints.institute.stripeStatus(instituteId) : '';
 
@@ -45,7 +60,7 @@ export function useCreateStripeAccount(instituteId) {
       await axiosInstance.post(endpoints.institute.stripeConnect(instituteId));
       toast.success('Compte Stripe créé avec succès !');
     } catch (error) {
-      toast.error(error.message || 'Erreur lors de la création du compte Stripe');
+      toast.error(getStripeErrorMessage(error, 'Impossible de connecter le compte Stripe. Réessayez.'));
       throw error;
     } finally {
       setCreating(false);

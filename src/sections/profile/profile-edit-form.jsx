@@ -104,23 +104,31 @@ export function ProfileEditForm() {
     formState: { isSubmitting },
   } = methods;
 
-  const handleDropRejected = useCallback((fileRejections) => {
-    const rejection = fileRejections[0];
-    if (!rejection) return;
+  const handleDropRejected = useCallback(
+    (fileRejections) => {
+      const rejection = fileRejections[0];
+      if (!rejection) return;
 
-    const isTooLarge = rejection.errors.some((e) => e.code === 'file-too-large');
-    if (isTooLarge) {
-      setAlertState({
-        severity: 'error',
-        message: t('file_too_large', { fileSize: fData(rejection.file.size), maxSize: fData(5242880) }),
-      });
-    } else {
-      setAlertState({
-        severity: 'error',
-        message: t('file_rejected', { errors: rejection.errors.map((e) => e.message).join(', ') }),
-      });
-    }
-  }, [t]);
+      const isTooLarge = rejection.errors.some((e) => e.code === 'file-too-large');
+      if (isTooLarge) {
+        setAlertState({
+          severity: 'error',
+          message: t('file_too_large', {
+            fileSize: fData(rejection.file.size),
+            maxSize: fData(5242880),
+          }),
+        });
+      } else {
+        setAlertState({
+          severity: 'error',
+          message: t('file_rejected', {
+            errors: rejection.errors.map((e) => e.message).join(', '),
+          }),
+        });
+      }
+    },
+    [t]
+  );
 
   const watchLang = watch('firstlanguage');
   const watchCountry = watch('countryCode');
@@ -201,7 +209,17 @@ export function ProfileEditForm() {
       </Box>
 
       {/* État de vérification de l'email (lecture seule) */}
-      <Box sx={{ mx: 0, mb: 1, width: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+      <Box
+        sx={{
+          mx: 0,
+          mb: 1,
+          width: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+        }}
+      >
         <Box>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
             {t('email_label_status')}
@@ -257,7 +275,11 @@ export function ProfileEditForm() {
 
           <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: 0.5 }}>
             {isPhoneVerified ? (
-              <Label variant="soft" color="success" startIcon={<Iconify icon="solar:verified-check-bold" />}>
+              <Label
+                variant="soft"
+                color="success"
+                startIcon={<Iconify icon="solar:verified-check-bold" />}
+              >
                 {t('phone_verified')}
               </Label>
             ) : (
@@ -438,7 +460,9 @@ export function ProfileEditForm() {
   );
 
   return (
-    <Form methods={methods} onSubmit={onSubmit}>
+    <>
+      {/* Hors du <Form> du profil : l'envoi du code ne doit pas soumettre le profil
+          (les événements React remontent l'arbre des composants malgré le portail du Dialog) */}
       <ProfilePhoneVerifyDialog
         open={phoneVerifyDialog.value}
         onClose={phoneVerifyDialog.onFalse}
@@ -446,29 +470,31 @@ export function ProfileEditForm() {
         onVerified={checkUserSession}
       />
 
-      {alertState && (
-        <Alert severity={alertState.severity} sx={{ mb: 3 }} onClose={() => setAlertState(null)}>
-          {alertState.message}
-        </Alert>
-      )}
+      <Form methods={methods} onSubmit={onSubmit}>
+        {alertState && (
+          <Alert severity={alertState.severity} sx={{ mb: 3 }} onClose={() => setAlertState(null)}>
+            {alertState.message}
+          </Alert>
+        )}
 
-      <Grid container spacing={3}>
-        <Grid size={{ xs: 12, md: 4 }}>{renderUserCard()}</Grid>
+        <Grid container spacing={3}>
+          <Grid size={{ xs: 12, md: 4 }}>{renderUserCard()}</Grid>
 
-        <Grid size={{ xs: 12, md: 8 }}>
-          <Card sx={{ p: 3 }}>
-            {renderPersonalInfo()}
-            {renderAddress()}
-            {renderNationality()}
+          <Grid size={{ xs: 12, md: 8 }}>
+            <Card sx={{ p: 3 }}>
+              {renderPersonalInfo()}
+              {renderAddress()}
+              {renderNationality()}
 
-            <Stack alignItems="flex-end" sx={{ mt: 3 }}>
-              <LoadingButton type="submit" variant="contained" loading={isSubmitting}>
-                {t('save')}
-              </LoadingButton>
-            </Stack>
-          </Card>
+              <Stack alignItems="flex-end" sx={{ mt: 3 }}>
+                <LoadingButton type="submit" variant="contained" loading={isSubmitting}>
+                  {t('save')}
+                </LoadingButton>
+              </Stack>
+            </Card>
+          </Grid>
         </Grid>
-      </Grid>
-    </Form>
+      </Form>
+    </>
   );
 }

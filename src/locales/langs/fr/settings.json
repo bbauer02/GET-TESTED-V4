@@ -1,0 +1,22 @@
+{
+  "title": "Paramètres",
+  "reset_all": "Tout réinitialiser",
+  "close": "Fermer",
+  "fullscreen": "Plein écran",
+  "exit_fullscreen": "Quitter le plein écran",
+  "mode": "Mode sombre",
+  "system": "Système",
+  "contrast": "Contraste",
+  "compact": "Compact",
+  "compact_tooltip": "Tableau de bord uniquement, sur les écrans larges (plus de 1600 px)",
+  "nav": "Navigation",
+  "nav_tooltip": "Tableau de bord uniquement",
+  "layout": "Disposition",
+  "color": "Couleur",
+  "integrate": "Intégrée",
+  "apparent": "Contrastée",
+  "font": "Police",
+  "family": "Famille",
+  "size": "Taille",
+  "font_size": "Changer la taille de police"
+}

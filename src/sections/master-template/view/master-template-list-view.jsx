@@ -20,6 +20,7 @@ import { useGetMasterTemplates } from 'src/actions/document-template';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
+import { LoadErrorContent } from 'src/components/load-error';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useTable, TableHeadCustom, TablePaginationCustom } from 'src/components/table';
@@ -41,7 +42,7 @@ const TABLE_HEAD = [
 export function MasterTemplateListView() {
   const table = useTable();
   const router = useRouter();
-  const { templates, templatesLoading, templatesEmpty, templatesMutate } =
+  const { templates, templatesLoading, templatesError, templatesEmpty, templatesMutate } =
     useGetMasterTemplates();
 
   const handleEdit = useCallback(
@@ -94,10 +95,12 @@ export function MasterTemplateListView() {
       />
 
       <Card>
-        {templatesEmpty ? (
+        {templatesError ? (
+          <LoadErrorContent error={templatesError} onRetry={templatesMutate} />
+        ) : templatesEmpty ? (
           <EmptyContent
             title="Aucun modèle maître"
-            description="Les modèles maître sont automatiquement copiés aux nouveaux instituts."
+            description="Les modèles maîtres sont automatiquement copiés aux nouveaux instituts."
             sx={{ py: 10 }}
           />
         ) : (

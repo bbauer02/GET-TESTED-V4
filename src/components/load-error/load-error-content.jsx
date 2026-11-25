@@ -23,7 +23,7 @@ export function LoadErrorContent({ error, onRetry, title = 'Chargement impossibl
     MESSAGES[status] ||
     (status >= 500 || !status
       ? 'Le serveur ne répond pas pour le moment. Réessayez dans quelques instants.'
-      : error?.message);
+      : error?.message || "Les données n'ont pas pu être chargées.");
 
   return (
     <EmptyContent

@@ -7,6 +7,7 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Avatar from '@mui/material/Avatar';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
@@ -58,11 +59,34 @@ function clearDraft(sessionId) {
 
 // ----------------------------------------------------------------------
 
-export function SessionEnrollmentView({ sessionId, paymentResult }) {
+// État initial de l'écran de paiement au retour de Stripe
+function initialPaymentStatus(paymentResult) {
+  if (paymentResult === 'success') return 'processing';
+  if (paymentResult === 'cancel') return 'error';
+  return null;
+}
+
+// Retire `?payment=…` (et `invoice`) de l'URL sans recharger la page
+function cleanPaymentParams() {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('payment')) return;
+    url.searchParams.delete('payment');
+    url.searchParams.delete('invoice');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // ignore
+  }
+}
+
+export function SessionEnrollmentView({ sessionId, paymentResult: paymentResultParam }) {
   const { t } = useTranslate('sessions');
   const { session, sessionLoading, sessionError } = useGetPublicSession(sessionId);
-  const { user, authenticated } = useAuthContext();
+  const { user, authenticated, loading: authLoading } = useAuthContext();
   const { ENROLLMENT_STEPS_AUTH, ENROLLMENT_STEPS_GUEST } = useEnrollmentSteps();
+
+  // Retour de Stripe figé au montage : l'URL est nettoyée ensuite
+  const [paymentResult] = useState(paymentResultParam);
 
   const isAuth = !!authenticated && !!user;
   const steps = isAuth ? ENROLLMENT_STEPS_AUTH : ENROLLMENT_STEPS_GUEST;
@@ -70,7 +94,7 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
   const [activeStep, setActiveStep] = useState(0);
   const [selectedExamIds, setSelectedExamIds] = useState([]);
   const [registrationData, setRegistrationData] = useState(null);
-  const [paymentStatus, setPaymentStatus] = useState(null);
+  const [paymentStatus, setPaymentStatus] = useState(() => initialPaymentStatus(paymentResult));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // The final step index (payment)
@@ -82,13 +106,13 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
   const handledPaymentReturn = useRef(false);
 
   useEffect(() => {
-    if (!paymentResult || handledPaymentReturn.current) return;
+    // Attendre le chargement de l'authentification (jeton posé avant la redirection Stripe)
+    if (!paymentResult || authLoading || handledPaymentReturn.current) return;
     handledPaymentReturn.current = true;
 
-    if (paymentResult === 'success') {
-      setActiveStep(paymentStepIndex);
-      setPaymentStatus('processing');
+    cleanPaymentParams();
 
+    if (paymentResult === 'success') {
       const token = sessionStorage.getItem('stripe_return_token');
       const invoiceId = sessionStorage.getItem('stripe_return_invoiceId');
       sessionStorage.removeItem('stripe_return_token');
@@ -111,11 +135,9 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
         }
       });
     } else if (paymentResult === 'cancel') {
-      setActiveStep(paymentStepIndex);
-      setPaymentStatus('error');
       toast.error(t('payment_cancelled_toast'));
     }
-  }, [paymentResult, paymentStepIndex]);
+  }, [paymentResult, authLoading, t]);
 
   // --- Brouillon : restauration des épreuves choisies avant la connexion ---
   useEffect(() => {
@@ -327,11 +349,11 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
         setPaymentStatus(null);
         setActiveStep(recapStepIndex);
       }
-      toast.error(getErrorMessage(error) || t('enrollment_error'));
+      toast.error(getErrorMessage(error, t('enrollment_error')));
     } finally {
       setIsSubmitting(false);
     }
-  }, [isAuth, registrationData, sessionId, getEnrollmentExamIds, getReturnUrl, paymentStepIndex, recapStepIndex]);
+  }, [isAuth, registrationData, sessionId, getEnrollmentExamIds, getReturnUrl, paymentStepIndex, recapStepIndex, t]);
 
   // --- Loading / Error ---
   if (sessionLoading) {
@@ -375,6 +397,7 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
     lastname: user.lastname || user.lastName || '',
     email: user.email || '',
     phone: user.phone || user.phoneNumber || '',
+    phoneCountryCode: user.phoneCountryCode || '',
     address1: user.address?.address1 || '',
     address2: user.address?.address2 || '',
     zipcode: user.address?.zipcode || '',
@@ -383,15 +406,17 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
   } : null;
 
   // Determine the current logical step
-  const isRecapStep = activeStep === recapStepIndex;
-  const isPaymentStep = activeStep === paymentStepIndex;
-  const isRegisterStep = !isAuth && activeStep === 1;
-  const isExamsStep = activeStep === 0;
+  // L'écran de paiement dépend du statut (le nombre d'étapes change au chargement de l'auth)
+  const isPaymentStep = paymentStatus !== null;
+  const currentStep = isPaymentStep ? paymentStepIndex : activeStep;
+  const isRecapStep = !isPaymentStep && activeStep === recapStepIndex;
+  const isRegisterStep = !isPaymentStep && !isAuth && activeStep === 1;
+  const isExamsStep = !isPaymentStep && activeStep === 0;
 
   return (
     <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 } }}>
       {/* Alerts */}
-      {paymentResult === 'success' && (
+      {paymentStatus === 'success' && (
         <Alert severity="success" sx={{ mb: 3 }}>
           {t('payment_confirmed_alert')}
         </Alert>
@@ -426,14 +451,14 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
       <Card sx={{ mb: 4 }}>
         <CardContent>
           <Stack direction="row" spacing={2} alignItems="center">
-            <Box
+            <Avatar
+              variant="rounded"
+              alt={institute.label}
+              src={institute.logo || undefined}
               sx={{
                 width: 56,
                 height: 56,
                 borderRadius: 1.5,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
                 bgcolor: 'primary.lighter',
                 color: 'primary.main',
                 fontWeight: 'bold',
@@ -441,7 +466,7 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
               }}
             >
               {(institute.label || '?')[0].toUpperCase()}
-            </Box>
+            </Avatar>
             <Box>
               <Typography variant="h5">
                 {assessment.label || t('test_session')}
@@ -463,7 +488,7 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
 
       {/* Stepper */}
       {(canEnroll && !isAlreadyEnrolled || isPaymentStep) && (
-        <EnrollmentSteps activeStep={activeStep} steps={steps} />
+        <EnrollmentSteps activeStep={currentStep} steps={steps} />
       )}
 
       {/* Step content */}

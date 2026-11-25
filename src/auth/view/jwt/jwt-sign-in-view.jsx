@@ -83,15 +83,17 @@ export function JwtSignInView() {
       router.refresh();
     } catch (error) {
       console.error(error);
-      // L'API renvoie « Invalid credentials. » pour un couple email / mot de passe inconnu
-      const feedbackMessage = getErrorMessage(error);
-      if (/invalid credentials/i.test(feedbackMessage)) {
-        setErrorMessage(t('sign_in_invalid_credentials'));
-      } else if (/too many failed login attempts/i.test(feedbackMessage)) {
-        // Blocage temporaire après 5 essais échoués (login_throttling côté API)
+      // 401 : identifiants inconnus, ou blocage temporaire après 5 essais échoués (login_throttling)
+      const rawMessage = `${error?.detail || ''} ${error?.message || ''}`;
+      if (/too many failed login attempts|tentatives de connexion/i.test(rawMessage)) {
         setErrorMessage(t('sign_in_too_many_attempts'));
+      } else if (
+        /invalid credentials|identifiants invalides/i.test(rawMessage) ||
+        (error?.status === 401 && !error?.message)
+      ) {
+        setErrorMessage(t('sign_in_invalid_credentials'));
       } else {
-        setErrorMessage(feedbackMessage);
+        setErrorMessage(getErrorMessage(error));
       }
     }
   });

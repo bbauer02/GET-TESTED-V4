@@ -33,7 +33,7 @@ export const storageConfig = {
 export const allLangs = [
   {
     value: 'fr',
-    label: 'Francais',
+    label: 'Français',
     countryCode: 'FR',
     adapterLocale: 'fr',
     numberFormat: { code: 'fr-FR', currency: 'EUR' },

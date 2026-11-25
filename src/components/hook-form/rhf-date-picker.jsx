@@ -122,7 +122,11 @@ export function RHFDateTimePicker({ name, slotProps, ...other }) {
             }
 
             const parsedValue = dayjs(newValue);
-            field.onChange(parsedValue.isValid() ? parsedValue.format() : newValue);
+            // Le sélecteur s'arrête à la minute : on retire secondes et millisecondes
+            // (sinon une ressaisie conserve celles de l'instant courant)
+            field.onChange(
+              parsedValue.isValid() ? parsedValue.startOf('minute').format() : newValue
+            );
           }}
           slotProps={{
             ...slotProps,

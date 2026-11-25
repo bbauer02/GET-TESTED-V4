@@ -179,7 +179,7 @@ export function InstituteFicheView() {
           logoUrl={institute.logo}
           coverUrl={institute.coverImage}
           coverPositionY={institute.coverPositionY ?? 50}
-          editable
+          editable={canEditFiche}
           onChangeLogo={handleChangeLogo}
           onChangeCover={handleChangeCover}
           onSaveCoverPosition={handleSaveCoverPosition}

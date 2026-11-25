@@ -80,7 +80,10 @@ export function EnrollmentStepRegister({ registrationData, onNext, onBack, onSig
     address2: z.string().optional(),
     zipcode: z.string().min(1, { message: t('validation_zipcode_required') }),
     city: z.string().min(1, { message: t('validation_city_required') }),
-    countryCode: z.string().min(1, { message: t('validation_country_required') }),
+    // Pays vidé par la croix : la valeur devient null, même message que le champ vide
+    countryCode: z
+      .string({ error: t('validation_country_required') })
+      .min(1, { message: t('validation_country_required') }),
   });
 
   const defaultValues = process.env.NODE_ENV === 'development' ? DEV_DEFAULTS : prodDefaults;

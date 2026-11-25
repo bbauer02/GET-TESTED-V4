@@ -75,7 +75,7 @@ export function JwtResetPasswordView() {
       router.push(paths.auth.jwt.signIn);
     } catch (error) {
       console.error(error);
-      setErrorMessage(getErrorMessage(error));
+      setErrorMessage(getErrorMessage(error, t('reset_password_error')));
     }
   });
 

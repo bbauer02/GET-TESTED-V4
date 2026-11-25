@@ -15,7 +15,8 @@ export function RHFCountrySelect({ name, helperText, ...other }) {
         <CountrySelect
           id={`${name}-rhf-country-select`}
           value={field.value}
-          onChange={(event, newValue) => setValue(name, newValue, { shouldValidate: true })}
+          // Effacé par la croix : chaîne vide (message « requis » du schéma plutôt qu'une erreur de type)
+          onChange={(event, newValue) => setValue(name, newValue ?? '', { shouldValidate: true })}
           error={!!error}
           helperText={error?.message ?? helperText}
           {...other}

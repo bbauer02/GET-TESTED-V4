@@ -41,7 +41,13 @@ export function useGetInstitutes() {
 export function useGetInstitute(instituteId) {
   const url = instituteId ? `${endpoints.institute.details}/${instituteId}` : '';
 
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher, swrOptions);
+  const {
+    data,
+    isLoading,
+    error,
+    isValidating,
+    mutate: instituteMutate,
+  } = useSWR(url, fetcher, swrOptions);
 
   const memoizedValue = useMemo(
     () => ({
@@ -49,8 +55,9 @@ export function useGetInstitute(instituteId) {
       instituteLoading: isLoading,
       instituteError: error,
       instituteValidating: isValidating,
+      instituteMutate,
     }),
-    [data, error, isLoading, isValidating]
+    [data, error, isLoading, isValidating, instituteMutate]
   );
 
   return memoizedValue;

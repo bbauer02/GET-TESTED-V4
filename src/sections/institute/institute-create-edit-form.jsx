@@ -74,27 +74,27 @@ export function InstituteCreateEditForm({ currentInstitute }) {
 
   const defaultValues = useMemo(
     () => ({
-      label: currentInstitute?.label || 'Institut de Formation Test',
-      email: currentInstitute?.email || 'contact@institut-test.fr',
-      siteweb: currentInstitute?.siteweb || 'https://www.institut-test.fr',
+      label: currentInstitute?.label || '',
+      email: currentInstitute?.email || '',
+      siteweb: currentInstitute?.siteweb || '',
       address: {
-        address1: currentInstitute?.address?.address1 || '15 Rue de la Paix',
-        address2: currentInstitute?.address?.address2 || 'Bâtiment B',
-        zipcode: currentInstitute?.address?.zipcode || '75002',
-        city: currentInstitute?.address?.city || 'Paris',
-        countryCode: currentInstitute?.address?.countryCode || 'FR',
+        address1: currentInstitute?.address?.address1 || '',
+        address2: currentInstitute?.address?.address2 || '',
+        zipcode: currentInstitute?.address?.zipcode || '',
+        city: currentInstitute?.address?.city || '',
+        countryCode: currentInstitute?.address?.countryCode || null,
       },
-      legalForm: currentInstitute?.legalForm || 'SAS',
-      shareCapital: currentInstitute?.shareCapital || '10000',
-      siren: currentInstitute?.siren || '123456789',
-      siret: currentInstitute?.siret || '12345678900014',
-      vatNumber: currentInstitute?.vatNumber || 'FR12345678901',
-      rcsCity: currentInstitute?.rcsCity || 'Paris',
+      legalForm: currentInstitute?.legalForm || '',
+      shareCapital: currentInstitute?.shareCapital || '',
+      siren: currentInstitute?.siren || '',
+      siret: currentInstitute?.siret || '',
+      vatNumber: currentInstitute?.vatNumber || '',
+      rcsCity: currentInstitute?.rcsCity || '',
       socialNetworks: {
-        facebook: currentInstitute?.socialNetworks?.facebook || 'https://facebook.com/institut-test',
-        twitter: currentInstitute?.socialNetworks?.twitter || 'https://x.com/institut_test',
-        instagram: currentInstitute?.socialNetworks?.instagram || 'https://instagram.com/institut_test',
-        linkedin: currentInstitute?.socialNetworks?.linkedin || 'https://linkedin.com/company/institut-test',
+        facebook: currentInstitute?.socialNetworks?.facebook || '',
+        twitter: currentInstitute?.socialNetworks?.twitter || '',
+        instagram: currentInstitute?.socialNetworks?.instagram || '',
+        linkedin: currentInstitute?.socialNetworks?.linkedin || '',
       },
       admin: { firstname: '', lastname: '', email: '' },
     }),
@@ -173,18 +173,34 @@ export function InstituteCreateEditForm({ currentInstitute }) {
         if (inviteAdmin && created?.id) {
           try {
             await inviteInstituteAdmin(created.id, admin);
-            toast.success(t('admin_invite_success', { email: admin.email, interpolation: { escapeValue: false } }));
+            toast.success(
+              t('admin_invite_success', {
+                email: admin.email,
+                interpolation: { escapeValue: false },
+              })
+            );
           } catch (inviteError) {
             // L'institut est créé : on signale l'échec sans bloquer (invitation possible ensuite)
-            toast.error(t('admin_invite_error', {
+            toast.error(
+              t('admin_invite_error', {
                 message: getErrorMessage(inviteError),
                 interpolation: { escapeValue: false },
-              }));
+              })
+            );
           }
         }
       }
 
-      await mutate(endpoints.institute.list, undefined, { revalidate: false });
+      // Liste (toutes les variantes paginées) et détail : sinon un second enregistrement
+      // repartirait des anciennes valeurs
+      await mutate(
+        (key) =>
+          key === endpoints.institute.list ||
+          (Array.isArray(key) && key[0] === endpoints.institute.list)
+      );
+      if (isEdit) {
+        await mutate(`${endpoints.institute.details}/${currentInstitute.id}`);
+      }
 
       router.push(paths.dashboard.institute.list);
     } catch (error) {
@@ -228,7 +244,11 @@ export function InstituteCreateEditForm({ currentInstitute }) {
           gridTemplateColumns: { xs: 'repeat(1, 1fr)', sm: 'repeat(2, 1fr)' },
         }}
       >
-        <Field.Text name="address.address1" label={t('label_address')} sx={{ gridColumn: '1 / -1' }} />
+        <Field.Text
+          name="address.address1"
+          label={t('label_address')}
+          sx={{ gridColumn: '1 / -1' }}
+        />
         <Field.Text
           name="address.address2"
           label={t('label_address2')}
@@ -283,8 +303,16 @@ export function InstituteCreateEditForm({ currentInstitute }) {
       >
         <Field.Text name="legalForm" label={t('label_legal_form')} />
         <Field.Text name="shareCapital" label={t('label_share_capital')} />
-        <Field.Text name="siren" label={t('label_siren')} slotProps={{ htmlInput: { maxLength: 9 } }} />
-        <Field.Text name="siret" label={t('label_siret')} slotProps={{ htmlInput: { maxLength: 14 } }} />
+        <Field.Text
+          name="siren"
+          label={t('label_siren')}
+          slotProps={{ htmlInput: { maxLength: 9 } }}
+        />
+        <Field.Text
+          name="siret"
+          label={t('label_siret')}
+          slotProps={{ htmlInput: { maxLength: 14 } }}
+        />
         <Field.Text name="vatNumber" label={t('label_vat_number')} />
         <Field.Text name="rcsCity" label={t('label_rcs_city')} />
       </Box>

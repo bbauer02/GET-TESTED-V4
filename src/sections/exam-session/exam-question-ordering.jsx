@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -8,82 +8,45 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 
+import { useTranslate } from 'src/locales';
+
 import { Iconify } from 'src/components/iconify';
+
+import { ExamQuestionIntro } from './exam-question-intro';
 
 // ----------------------------------------------------------------------
 
+// Le composant est remonté à chaque question (key dans ExamQuestionRenderer) : l'état initial suffit
 export function ExamQuestionOrdering({ question, answer, onAnswer }) {
+  const { t } = useTranslate('exam_session');
+
   const initialItems = useMemo(() => question.items || [], [question.items]);
 
   const [orderedItems, setOrderedItems] = useState(() => {
-    if (answer?.order) {
-      // Rebuild ordered list from saved answer
-      return answer.order
-        .map((id) => initialItems.find((item) => String(item.id) === String(id)))
-        .filter(Boolean);
-    }
-    return [...initialItems];
+    if (!answer?.order?.length) return [...initialItems];
+
+    // Ordre enregistré, puis éléments absents de la réponse (sécurité)
+    const fromAnswer = answer.order
+      .map((id) => initialItems.find((item) => String(item.id) === String(id)))
+      .filter(Boolean);
+    const missing = initialItems.filter((item) => !fromAnswer.includes(item));
+    return [...fromAnswer, ...missing];
   });
 
-  // Sync when question changes
-  useEffect(() => {
-    if (!answer?.order) {
-      setOrderedItems([...initialItems]);
-    }
-  }, [initialItems, answer]);
-
-  const handleMoveUp = useCallback((index) => {
-    if (index <= 0) return;
-    setOrderedItems((prev) => {
-      const next = [...prev];
-      [next[index - 1], next[index]] = [next[index], next[index - 1]];
+  const moveItem = useCallback(
+    (from, to) => {
+      if (to < 0 || to >= orderedItems.length) return;
+      const next = [...orderedItems];
+      [next[from], next[to]] = [next[to], next[from]];
+      setOrderedItems(next);
       onAnswer({ order: next.map((item) => String(item.id)) });
-      return next;
-    });
-  }, [onAnswer]);
-
-  const handleMoveDown = useCallback((index) => {
-    setOrderedItems((prev) => {
-      if (index >= prev.length - 1) return prev;
-      const next = [...prev];
-      [next[index], next[index + 1]] = [next[index + 1], next[index]];
-      onAnswer({ order: next.map((item) => String(item.id)) });
-      return next;
-    });
-  }, [onAnswer]);
-
-  const renderInstruction = question.instruction && (
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontStyle: 'italic' }}>
-      {question.instruction}
-    </Typography>
-  );
-
-  const renderMedia = question.medias?.length > 0 && (
-    <Stack direction="row" spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }}>
-      {question.medias.map((media, index) => (
-        <Box
-          key={media.id || index}
-          component="img"
-          src={media.url}
-          alt={media.alt || `Media ${index + 1}`}
-          sx={{ maxWidth: 400, maxHeight: 300, borderRadius: 1, objectFit: 'contain' }}
-        />
-      ))}
-    </Stack>
+    },
+    [orderedItems, onAnswer]
   );
 
   return (
     <Box sx={{ flex: 1 }}>
-      <Typography variant="h6" sx={{ mb: 1 }}>
-        {question.text}
-      </Typography>
-
-      {renderInstruction}
-      {renderMedia}
-
-      <Typography variant="caption" color="text.secondary" sx={{ mb: 2, display: 'block' }}>
-        Réorganisez les éléments dans le bon ordre
-      </Typography>
+      <ExamQuestionIntro question={question} hint={t('ordering_hint')} />
 
       <Stack spacing={1}>
         {orderedItems.map((item, index) => (
@@ -123,14 +86,16 @@ export function ExamQuestionOrdering({ question, answer, onAnswer }) {
             <Stack direction="row" spacing={0.5}>
               <IconButton
                 size="small"
-                onClick={() => handleMoveUp(index)}
+                aria-label={t('ordering_move_up')}
+                onClick={() => moveItem(index, index - 1)}
                 disabled={index === 0}
               >
                 <Iconify icon="solar:arrow-up-line-duotone" width={18} />
               </IconButton>
               <IconButton
                 size="small"
-                onClick={() => handleMoveDown(index)}
+                aria-label={t('ordering_move_down')}
+                onClick={() => moveItem(index, index + 1)}
                 disabled={index === orderedItems.length - 1}
               >
                 <Iconify icon="solar:arrow-down-line-duotone" width={18} />
