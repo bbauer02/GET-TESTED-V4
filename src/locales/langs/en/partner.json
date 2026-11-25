@@ -37,5 +37,19 @@
   "validation_password_min": "Minimum 6 characters",
   "validation_institute_name_required": "Institute name is required",
   "validation_siren_max": "Maximum 9 characters",
-  "validation_siret_max": "Maximum 14 characters"
+  "validation_siret_max": "Maximum 14 characters",
+  "civility": "Title",
+  "civility_mr": "Mr",
+  "civility_mrs": "Mrs",
+  "civility_miss": "Miss",
+  "civility_other": "Other",
+  "confirm_password": "Confirm password",
+  "password_hint": "Minimum 8 characters",
+  "validation_civility_required": "Title is required",
+  "validation_password_min_8": "Minimum 8 characters",
+  "validation_confirm_password_required": "Confirm your password",
+  "validation_passwords_mismatch": "Passwords do not match",
+  "account_fix_errors": "Please correct your account information.",
+  "institute_creation_error_account_ok": "Your account was created but the institute could not be. Check the information and try again.",
+  "connected_as": "You are signed in as {{name}}: the institute will be linked to your account and you will be its administrator."
 }

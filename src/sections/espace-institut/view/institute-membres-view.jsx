@@ -34,7 +34,7 @@ export function InstituteMembresView() {
         heading={t('team_title')}
         links={[
           { name: 'Tableau de bord', href: paths.dashboard.root },
-          { name: currentInstitute?.label || 'Institut' },
+          { name: currentInstitute?.label || 'Institut', href: paths.dashboard.espaceInstitut.fiche },
           { name: t('team_title') },
         ]}
       />

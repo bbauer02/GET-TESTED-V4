@@ -34,7 +34,11 @@ export function InstituteFicheHome({ institute, sx, ...other }) {
   const editAction = (tooltip = 'Modifier') =>
     canEditFiche ? (
       <Tooltip title={tooltip}>
-        <IconButton component={RouterLink} href={paths.dashboard.espaceInstitut.ficheEdit} size="small">
+        <IconButton
+          component={RouterLink}
+          href={`${paths.dashboard.espaceInstitut.ficheEdit}?tab=profile`}
+          size="small"
+        >
           <Iconify icon="solar:pen-bold" width={18} />
         </IconButton>
       </Tooltip>
@@ -57,11 +61,7 @@ export function InstituteFicheHome({ institute, sx, ...other }) {
           <Box sx={{ gap: 2, display: 'flex', lineHeight: '24px' }}>
             <Iconify width={24} icon="mingcute:location-fill" />
             <span>
-              {[
-                institute.address?.address1,
-                institute.address?.zipcode,
-                institute.address?.city,
-              ]
+              {[institute.address?.address1, institute.address?.zipcode, institute.address?.city]
                 .filter(Boolean)
                 .join(', ')}
             </span>
@@ -81,7 +81,11 @@ export function InstituteFicheHome({ institute, sx, ...other }) {
           <Box sx={{ gap: 2, display: 'flex', lineHeight: '24px' }}>
             <Iconify width={24} icon="solar:link-bold" />
             <Link
-              href={institute.siteweb.startsWith('http') ? institute.siteweb : `https://${institute.siteweb}`}
+              href={
+                institute.siteweb.startsWith('http')
+                  ? institute.siteweb
+                  : `https://${institute.siteweb}`
+              }
               target="_blank"
               rel="noopener"
               color="inherit"

@@ -63,8 +63,12 @@ export function InstituteSessionsView() {
   const router = useRouter();
   const currentInstitute = useCurrentInstitute();
   const { user } = useAuthContext();
-  const { sessions: allSessions, sessionsLoading, sessionsError, sessionsMutate } =
-    useGetInstituteSessions(currentInstitute?.id);
+  const {
+    sessions: allSessions,
+    sessionsLoading,
+    sessionsError,
+    sessionsMutate,
+  } = useGetInstituteSessions(currentInstitute?.id);
 
   const STATUS_LABELS = {
     DRAFT: t('status_draft'),
@@ -93,7 +97,8 @@ export function InstituteSessionsView() {
     { id: '', width: 56 },
   ];
 
-  const isInstituteAdmin = currentInstitute?.membershipRole === 'ADMIN' || currentInstitute?.membershipRole === 'STAFF';
+  const isInstituteAdmin =
+    currentInstitute?.membershipRole === 'ADMIN' || currentInstitute?.membershipRole === 'STAFF';
   const currentUserId = user?.id;
 
   // TEACHER only sees sessions where they are an examinator
@@ -102,7 +107,7 @@ export function InstituteSessionsView() {
     return allSessions.filter((s) =>
       (s.scheduledExams || s.scheduled_exams || []).some((se) =>
         (se.examinators || []).some((ex) => {
-          const exId = typeof ex === 'string' ? ex : (ex.id || ex['@id']);
+          const exId = typeof ex === 'string' ? ex : ex.id || ex['@id'];
           return exId === currentUserId || exId === `/api/users/${currentUserId}`;
         })
       )
@@ -129,7 +134,14 @@ export function InstituteSessionsView() {
 
   // Count per status
   const statusCounts = useMemo(() => {
-    const counts = { all: sessions.length, DRAFT: 0, OPEN: 0, LOCKED: 0, VALIDATED: 0, CANCELLED: 0 };
+    const counts = {
+      all: sessions.length,
+      DRAFT: 0,
+      OPEN: 0,
+      LOCKED: 0,
+      VALIDATED: 0,
+      CANCELLED: 0,
+    };
     sessions.forEach((s) => {
       const st = s.status || 'DRAFT';
       if (counts[st] !== undefined) counts[st] += 1;
@@ -229,7 +241,10 @@ export function InstituteSessionsView() {
                       { key: 'end', label: t('end_date') },
                       { key: 'status', label: t('status') },
                       { key: 'placesAvailable', label: t('places') },
-                      { key: (r) => r.enrollmentsCount ?? r.enrollments?.length ?? 0, label: t('enrolled') },
+                      {
+                        key: (r) => r.enrollmentsCount ?? r.enrollments?.length ?? 0,
+                        label: t('enrolled'),
+                      },
                     ],
                     'sessions'
                   )
@@ -307,11 +322,7 @@ export function InstituteSessionsView() {
           {levelOptions.length > 0 && (
             <FormControl size="small" sx={{ minWidth: 160 }}>
               <InputLabel>{t('level')}</InputLabel>
-              <Select
-                value={levelFilter}
-                label={t('level')}
-                onChange={handleLevelChange}
-              >
+              <Select value={levelFilter} label={t('level')} onChange={handleLevelChange}>
                 <MenuItem value="all">{t('filter_all')}</MenuItem>
                 {levelOptions.map((label) => (
                   <MenuItem key={label} value={label}>
@@ -321,7 +332,6 @@ export function InstituteSessionsView() {
               </Select>
             </FormControl>
           )}
-
         </Stack>
 
         {/* ---- Table ---- */}
@@ -330,7 +340,14 @@ export function InstituteSessionsView() {
             <Table sx={{ minWidth: 800 }}>
               <TableHeadCustom headCells={TABLE_HEAD} />
 
-              <TableBody>
+              <TableBody
+                sx={(theme) => ({
+                  // Une ligne sur deux légèrement teintée pour faciliter la lecture
+                  '& .MuiTableRow-root:nth-of-type(even):not(:hover)': {
+                    bgcolor: varAlpha(theme.vars.palette.grey['500Channel'], 0.04),
+                  },
+                })}
+              >
                 {filteredSessions.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={TABLE_HEAD.length}>
@@ -338,15 +355,17 @@ export function InstituteSessionsView() {
                         title={t('no_session')}
                         description={t('no_session_desc')}
                         action={
-                          <Button
-                            component={RouterLink}
-                            href={paths.dashboard.espaceInstitut.sessionNew}
-                            variant="contained"
-                            startIcon={<Iconify icon="mingcute:add-line" />}
-                            sx={{ mt: 2 }}
-                          >
-                            {t('create_session')}
-                          </Button>
+                          isInstituteAdmin && (
+                            <Button
+                              component={RouterLink}
+                              href={paths.dashboard.espaceInstitut.sessionNew}
+                              variant="contained"
+                              startIcon={<Iconify icon="mingcute:add-line" />}
+                              sx={{ mt: 2 }}
+                            >
+                              {t('create_session')}
+                            </Button>
+                          )
                         }
                       />
                     </TableCell>
@@ -404,9 +423,7 @@ function SessionTableRow({ session, canEdit, statusLabels, t, onView, onEdit }) 
           {session.placesAvailable ? ` / ${session.placesAvailable}` : ''}
         </TableCell>
         <TableCell>
-          <Label color={STATUS_COLORS[status] || 'default'}>
-            {statusLabels[status] || status}
-          </Label>
+          <Label color={STATUS_COLORS[status] || 'default'}>{statusLabels[status] || status}</Label>
         </TableCell>
         <TableCell align="right" sx={{ px: 1 }} onClick={(e) => e.stopPropagation()}>
           <Tooltip title={t('actions')}>
@@ -417,11 +434,7 @@ function SessionTableRow({ session, canEdit, statusLabels, t, onView, onEdit }) 
         </TableCell>
       </TableRow>
 
-      <CustomPopover
-        open={popover.open}
-        anchorEl={popover.anchorEl}
-        onClose={popover.onClose}
-      >
+      <CustomPopover open={popover.open} anchorEl={popover.anchorEl} onClose={popover.onClose}>
         <MenuList>
           <MenuItem
             onClick={() => {

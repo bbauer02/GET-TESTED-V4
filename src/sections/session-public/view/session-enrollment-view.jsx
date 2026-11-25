@@ -29,6 +29,35 @@ import { EnrollmentSteps, useEnrollmentSteps } from '../enrollment-steps';
 
 // ----------------------------------------------------------------------
 
+// Brouillon du tunnel (épreuves choisies) conservé le temps d'aller se connecter puis de revenir
+const draftKey = (sessionId) => `enrollment_draft_${sessionId}`;
+
+function readDraft(sessionId) {
+  try {
+    return JSON.parse(sessionStorage.getItem(draftKey(sessionId)));
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(sessionId, draft) {
+  try {
+    sessionStorage.setItem(draftKey(sessionId), JSON.stringify(draft));
+  } catch {
+    // Stockage indisponible (navigation privée) : le tunnel reprendra au début
+  }
+}
+
+function clearDraft(sessionId) {
+  try {
+    sessionStorage.removeItem(draftKey(sessionId));
+  } catch {
+    // ignore
+  }
+}
+
+// ----------------------------------------------------------------------
+
 export function SessionEnrollmentView({ sessionId, paymentResult }) {
   const { t } = useTranslate('sessions');
   const { session, sessionLoading, sessionError } = useGetPublicSession(sessionId);
@@ -87,6 +116,28 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
       toast.error(t('payment_cancelled_toast'));
     }
   }, [paymentResult, paymentStepIndex]);
+
+  // --- Brouillon : restauration des épreuves choisies avant la connexion ---
+  useEffect(() => {
+    const draft = readDraft(sessionId);
+    if (Array.isArray(draft?.selectedExamIds) && draft.selectedExamIds.length) {
+      setSelectedExamIds(draft.selectedExamIds);
+    }
+  }, [sessionId]);
+
+  // Retour de la page de connexion : reprise directe au récapitulatif
+  useEffect(() => {
+    if (!isAuth || paymentResult) return;
+    const draft = readDraft(sessionId);
+    if (draft?.resumeAfterSignIn) {
+      writeDraft(sessionId, { ...draft, resumeAfterSignIn: false });
+      setActiveStep(recapStepIndex);
+    }
+  }, [isAuth, paymentResult, sessionId, recapStepIndex]);
+
+  const handleSignIn = useCallback(() => {
+    writeDraft(sessionId, { selectedExamIds, resumeAfterSignIn: true });
+  }, [sessionId, selectedExamIds]);
 
   // --- Toggle optional exam ---
   const handleToggleExam = useCallback((examId) => {
@@ -163,23 +214,35 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
           lastname: registrationData.lastname,
         };
 
+        // 422 (email déjà utilisé…) et 401 (mauvais mot de passe) sont des cas attendus, signalés par toast
         let registerError = null;
         try {
-          await axiosInstance.post(endpoints.auth.signUp, registerPayload);
+          await axiosInstance.post(endpoints.auth.signUp, registerPayload, {
+            expectedStatuses: [422],
+          });
         } catch (error) {
           registerError = error;
         }
 
         let loginRes;
         try {
-          loginRes = await axiosInstance.post(endpoints.auth.signIn, {
-            email: registrationData.email,
-            password: registrationData.password,
-          });
+          loginRes = await axiosInstance.post(
+            endpoints.auth.signIn,
+            { email: registrationData.email, password: registrationData.password },
+            { expectedStatuses: [401] }
+          );
         } catch {
           // Compte existant avec un autre mot de passe : inviter à se connecter
-          const emailTaken = registerError?.message?.startsWith('email:');
-          throw new Error(emailTaken ? t('account_exists_sign_in') : registerError?.message || t('enrollment_error'));
+          const emailTaken =
+            registerError?.violations?.some((v) => v.propertyPath === 'email') ||
+            registerError?.message?.startsWith('email:');
+          const loginError = new Error(
+            emailTaken
+              ? t('account_exists_sign_in')
+              : registerError?.message || t('enrollment_error')
+          );
+          loginError.expected = true;
+          throw loginError;
         }
 
         token = loginRes.data?.token || loginRes.data?.access_token || loginRes.data?.accessToken;
@@ -215,6 +278,7 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
         authHeaders,
       );
       enrolled = true;
+      clearDraft(sessionId);
 
       // If pay now → create Stripe checkout session
       if (payNow) {
@@ -253,7 +317,9 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
         toast.success(t('enrollment_saved_pending'));
       }
     } catch (error) {
-      console.error('Enrollment error:', error);
+      if (!error?.expected) {
+        console.error('Enrollment error:', error);
+      }
       if (enrolled) {
         setPaymentStatus('error');
       } else {
@@ -415,6 +481,7 @@ export function SessionEnrollmentView({ sessionId, paymentResult }) {
           registrationData={registrationData}
           onNext={handleNextRegister}
           onBack={handleBack}
+          onSignIn={handleSignIn}
         />
       )}
 

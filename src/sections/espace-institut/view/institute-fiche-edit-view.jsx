@@ -13,7 +13,7 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
-import { useRouter } from 'src/routes/hooks';
+import { useRouter, useSearchParams } from 'src/routes/hooks';
 
 import axios, { endpoints } from 'src/lib/axios';
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -57,10 +57,18 @@ const InstituteSchema = z.object({
   }),
 });
 
+// Onglets de la fiche vers lesquels revenir après édition
+const RETURN_TABS = ['profile', 'team'];
+
 // ----------------------------------------------------------------------
 
 export function InstituteFicheEditView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const returnTab = searchParams.get('tab');
+  const ficheHref = RETURN_TABS.includes(returnTab)
+    ? `${paths.dashboard.espaceInstitut.fiche}?tab=${returnTab}`
+    : paths.dashboard.espaceInstitut.fiche;
   const currentInstitute = useCurrentInstitute();
   const { institute, instituteLoading, instituteMutate } = useGetInstituteFiche(
     currentInstitute?.id
@@ -148,7 +156,7 @@ export function InstituteFicheEditView() {
 
       toast.success('Institut modifié avec succès !');
       instituteMutate();
-      router.push(paths.dashboard.espaceInstitut.fiche);
+      router.push(ficheHref);
     } catch (error) {
       console.error(error);
       toast.error(error?.message || "Erreur lors de la modification de l'institut");
@@ -335,11 +343,11 @@ export function InstituteFicheEditView() {
     <DashboardContent>
       <CustomBreadcrumbs
         heading="Modifier la fiche"
-        backHref={paths.dashboard.espaceInstitut.fiche}
+        backHref={ficheHref}
         links={[
           { name: 'Tableau de bord', href: paths.dashboard.root },
           { name: institute?.label || 'Institut' },
-          { name: 'Fiche', href: paths.dashboard.espaceInstitut.fiche },
+          { name: 'Fiche', href: ficheHref },
           { name: 'Modifier' },
         ]}
         sx={{ mb: { xs: 3, md: 5 } }}

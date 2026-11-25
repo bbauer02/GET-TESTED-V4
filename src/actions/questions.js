@@ -1,7 +1,12 @@
 import useSWR from 'swr';
 import { useMemo } from 'react';
 
-import { fetcher, endpoints, extractMembers, extractTotalItems } from 'src/lib/axios';
+import axiosInstance, {
+  fetcher,
+  endpoints,
+  extractMembers,
+  extractTotalItems,
+} from 'src/lib/axios';
 
 // ----------------------------------------------------------------------
 
@@ -120,8 +125,11 @@ export function useGetInstituteQuestions(instituteId) {
 
     return rawQuestions.map((q) => ({
       ...q,
-      assessment: typeof q.assessment === 'string' ? (assessmentByIri[q.assessment] || q.assessment) : q.assessment,
-      level: typeof q.level === 'string' ? (levelByIri[q.level] || q.level) : q.level,
+      assessment:
+        typeof q.assessment === 'string'
+          ? assessmentByIri[q.assessment] || q.assessment
+          : q.assessment,
+      level: typeof q.level === 'string' ? levelByIri[q.level] || q.level : q.level,
     }));
   }, [rawQuestions, assessments]);
 
@@ -134,7 +142,7 @@ export function useGetInstituteQuestions(instituteId) {
       questionsEmpty: !isLoading && !isValidating && !questions.length,
       questionsMutate: mutate,
     }),
-     
+
     [questions, assessmentsData, instituteId, error, isLoading, isValidating, mutate]
   );
 
@@ -164,10 +172,21 @@ export function useGetSubject(subjectId) {
 
 // ----------------------------------------------------------------------
 
+// L'API répond 404 tant qu'aucun sujet n'a été créé pour l'épreuve : ce n'est pas une erreur
+const subjectFetcher = async (url) => {
+  try {
+    const res = await axiosInstance.get(url, { expectedStatuses: [404] });
+    return res.data;
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+};
+
 export function useGetSubjectForScheduledExam(scheduledExamId) {
   const url = scheduledExamId ? endpoints.subject.forScheduledExam(scheduledExamId) : '';
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, subjectFetcher, swrOptions);
 
   const memoizedValue = useMemo(
     () => ({

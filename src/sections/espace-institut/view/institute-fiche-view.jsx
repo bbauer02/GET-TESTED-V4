@@ -94,7 +94,7 @@ export function InstituteFicheView() {
       console.error(error);
       toast.error(t('upload_error'));
     }
-  }, [currentInstitute?.id, instituteMutate]);
+  }, [currentInstitute?.id, instituteMutate, t]);
 
   const handleChangeLogo = useCallback((file) => handleUploadImage(file, 'logo'), [handleUploadImage]);
   const handleChangeCover = useCallback((file) => handleUploadImage(file, 'cover'), [handleUploadImage]);
@@ -112,7 +112,7 @@ export function InstituteFicheView() {
       console.error(error);
       toast.error(t('position_save_error'));
     }
-  }, [currentInstitute?.id, instituteMutate]);
+  }, [currentInstitute?.id, instituteMutate, t]);
 
   if (instituteLoading || membresLoading || sessionsLoading) {
     return (
@@ -126,20 +126,26 @@ export function InstituteFicheView() {
 
   const city = institute.address?.city || '';
 
+  // Le dernier maillon du fil d'Ariane suit l'onglet affiché
+  const activeTab = NAV_ITEMS.find((tab) => tab.value === selectedTab) || NAV_ITEMS[0];
+  const ficheEditHref = selectedTab
+    ? `${paths.dashboard.espaceInstitut.ficheEdit}?${TAB_PARAM}=${selectedTab}`
+    : paths.dashboard.espaceInstitut.ficheEdit;
+
   return (
     <DashboardContent maxWidth="xl">
       <CustomBreadcrumbs
         heading={t('fiche_title')}
         links={[
           { name: 'Tableau de bord', href: paths.dashboard.root },
-          { name: institute.label },
-          { name: t('fiche') },
+          { name: institute.label, href: paths.dashboard.espaceInstitut.fiche },
+          { name: selectedTab === 'team' ? t('team_title') : activeTab.label },
         ]}
         action={
           canEditFiche && (
             <Button
               component={RouterLink}
-              href={paths.dashboard.espaceInstitut.ficheEdit}
+              href={ficheEditHref}
               variant="contained"
               startIcon={<Iconify icon="solar:pen-bold" />}
             >

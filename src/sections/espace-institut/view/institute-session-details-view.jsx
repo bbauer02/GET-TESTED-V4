@@ -1,6 +1,7 @@
 'use client';
 
 import { toast } from 'sonner';
+import { varAlpha } from 'minimal-shared/utils';
 import { useMemo, useState, useCallback } from 'react';
 import { usePopover, useBoolean } from 'minimal-shared/hooks';
 
@@ -44,7 +45,12 @@ import { useTranslate } from 'src/locales';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetAssessmentExams } from 'src/actions/exam';
 import { useGetSession, useGetInstituteMembres } from 'src/actions/espace-institut';
-import { transitionSession, deleteDraftSession, getSessionCancelPreview } from 'src/actions/session-management';
+import {
+  transitionSession,
+  deleteDraftSession,
+  revalidateSessionData,
+  getSessionCancelPreview,
+} from 'src/actions/session-management';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -68,6 +74,25 @@ import { SessionEnrollmentDeleteDialog } from '../session-enrollment-delete-dial
 import { SessionEnrollmentCommentDialog } from '../session-enrollment-comment-dialog';
 import { InstituteCandidateDetailsDrawer } from '../institute-candidate-details-drawer';
 import { SessionEnrollmentTransferDialog } from '../session-enrollment-transfer-dialog';
+
+// ----------------------------------------------------------------------
+
+// Recherche insensible à la casse, aux accents et aux espaces multiples
+function normalizeSearch(value) {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Une ligne sur deux légèrement teintée pour faciliter la lecture
+const stripedRowsSx = (theme) => ({
+  '& .MuiTableRow-root:nth-of-type(even):not(:hover)': {
+    bgcolor: varAlpha(theme.vars.palette.grey['500Channel'], 0.04),
+  },
+});
 
 // ----------------------------------------------------------------------
 
@@ -178,9 +203,10 @@ export function InstituteSessionDetailsView() {
     dialog.onTrue();
   }, []);
 
+  // Inscriptions modifiées : le détail, mais aussi les compteurs des listes de l'institut
   const handleEnrollmentChanged = useCallback(() => {
-    sessionMutate();
-  }, [sessionMutate]);
+    revalidateSessionData(id);
+  }, [id]);
 
   // Check if all required exams are scheduled
   const scheduledExamIds = new Set(
@@ -211,14 +237,13 @@ export function InstituteSessionDetailsView() {
             duration: 8000,
           });
         }
-        sessionMutate();
       } catch (error) {
         toast.error(getErrorMessage(error));
       } finally {
         setTransitioning(false);
       }
     },
-    [id, session?.status, sessionMutate, t, tm]
+    [id, session?.status, t, tm]
   );
 
   const loadCancelPreview = useCallback(async () => {
@@ -294,13 +319,22 @@ export function InstituteSessionDetailsView() {
   const enrollments = session?.enrollments || [];
 
   const filteredEnrollments = useMemo(() => {
-    if (!searchQuery) return enrollments;
-    const q = searchQuery.toLowerCase();
+    const q = normalizeSearch(searchQuery);
+    if (!q) return enrollments;
     return enrollments.filter((enrollment) => {
       const user = enrollment.user || {};
-      const fullName = [user.firstname, user.lastname].filter(Boolean).join(' ').toLowerCase();
-      const email = (user.email || '').toLowerCase();
-      return fullName.includes(q) || email.includes(q);
+      // Prénom, nom, « prénom nom », « nom prénom », email et numéro de candidat
+      const haystack = normalizeSearch(
+        [
+          `${user.firstname || ''} ${user.lastname || ''}`,
+          `${user.lastname || ''} ${user.firstname || ''}`,
+          user.email,
+          enrollment.referenceNumber,
+        ]
+          .filter(Boolean)
+          .join(' | ')
+      );
+      return haystack.includes(q);
     });
   }, [enrollments, searchQuery]);
 
@@ -478,7 +512,9 @@ export function InstituteSessionDetailsView() {
                   startIcon={<Iconify icon="solar:arrow-right-bold" width={16} />}
                   onClick={() => handleTransition(tr.targetStatus)}
                 >
-                  {STATUS_LABELS[tr.targetStatus]}
+                  {tr.transition === 'reopen_from_locked'
+                    ? tm('transition_reopen_locked_button')
+                    : STATUS_LABELS[tr.targetStatus]}
                 </Button>
               );
             })}
@@ -606,7 +642,7 @@ export function InstituteSessionDetailsView() {
                     </TableRow>
                   </TableHead>
 
-                  <TableBody>
+                  <TableBody sx={stripedRowsSx}>
                     {filteredEnrollments.map((enrollment) => (
                       <EnrollmentRow
                         key={enrollment.id || enrollment['@id']}
@@ -746,7 +782,7 @@ function EnrollmentRow({ enrollment, canManage, canDelete, onView, onComment, on
   };
 
   return (
-    <TableRow hover>
+    <TableRow hover onClick={onView} sx={{ cursor: 'pointer' }}>
       <TableCell>
         <Stack direction="row" alignItems="center" spacing={1.5}>
           <Avatar alt={fullName} src={user.avatar} sx={{ width: 32, height: 32 }}>
@@ -801,7 +837,8 @@ function EnrollmentRow({ enrollment, canManage, canDelete, onView, onComment, on
         <EnrollmentExamResults enrollmentExams={enrollmentExams} />
       </TableCell>
 
-      <TableCell align="right">
+      {/* Les actions (et le menu, rendu en portail mais enfant React) n'ouvrent pas le tiroir */}
+      <TableCell align="right" onClick={(event) => event.stopPropagation()}>
         <Stack direction="row" spacing={0.5} justifyContent="flex-end">
           <Tooltip title={t('candidate_sheet')}>
             <IconButton size="small" onClick={onView}>

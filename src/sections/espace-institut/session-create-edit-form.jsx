@@ -1,7 +1,7 @@
 'use client';
 
 import { z } from 'zod';
-import { mutate } from 'swr';
+import dayjs from 'dayjs';
 import { useForm } from 'react-hook-form';
 import { useMemo, useState, useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -18,6 +18,7 @@ import { useRouter } from 'src/routes/hooks';
 
 import { useTranslate } from 'src/locales';
 import axios, { endpoints } from 'src/lib/axios';
+import { revalidateSessionData } from 'src/actions/session-management';
 import { useGetInstituteAssessments } from 'src/actions/espace-institut';
 
 import { toast } from 'src/components/snackbar';
@@ -51,7 +52,7 @@ export function SessionCreateEditForm({ currentSession, instituteId }) {
   // Règles de l'API : en OPEN, dates de début/fin figées et places uniquement en hausse ;
   // le test et le niveau ne se modifient pas après création.
   const isOpen = currentSession?.status === 'OPEN';
-  const minPlaces = isOpen ? currentSession?.placesAvailable ?? 0 : 0;
+  const minPlaces = isOpen ? (currentSession?.placesAvailable ?? 0) : 0;
 
   const { assessments } = useGetInstituteAssessments(instituteId);
 
@@ -71,13 +72,19 @@ export function SessionCreateEditForm({ currentSession, instituteId }) {
           path: ['end'],
         })
         .refine(
-          (data) => !data.limitDateSubscribe || !data.start || new Date(data.limitDateSubscribe) < new Date(data.start),
+          (data) =>
+            !data.limitDateSubscribe ||
+            !data.start ||
+            new Date(data.limitDateSubscribe) < new Date(data.start),
           { message: t('form_limit_before_start'), path: ['limitDateSubscribe'] }
         )
-        .refine((data) => !isFilled(data.placesAvailable) || Number(data.placesAvailable) >= minPlaces, {
-          message: t('form_places_only_increase', { count: minPlaces }),
-          path: ['placesAvailable'],
-        }),
+        .refine(
+          (data) => !isFilled(data.placesAvailable) || Number(data.placesAvailable) >= minPlaces,
+          {
+            message: t('form_places_only_increase', { count: minPlaces }),
+            path: ['placesAvailable'],
+          }
+        ),
     [t, minPlaces]
   );
 
@@ -188,14 +195,13 @@ export function SessionCreateEditForm({ currentSession, instituteId }) {
         toast.success(t('form_create_success'));
       }
 
-      await Promise.all([
-        mutate(endpoints.institute.sessions(instituteId)),
-        sessionId ? mutate(endpoints.session.details(sessionId)) : null,
-      ]);
+      await revalidateSessionData(sessionId);
 
       // Après création, l'étape suivante (planifier les épreuves) se fait sur le détail de la session
       router.push(
-        sessionId ? paths.dashboard.espaceInstitut.sessionView(sessionId) : paths.dashboard.espaceInstitut.sessions
+        sessionId
+          ? paths.dashboard.espaceInstitut.sessionView(sessionId)
+          : paths.dashboard.espaceInstitut.sessions
       );
     } catch (error) {
       console.error(error);
@@ -254,17 +260,22 @@ export function SessionCreateEditForm({ currentSession, instituteId }) {
             />
           )}
 
-          <Field.DateTimePicker name="start" label={t('form_start')} disabled={isOpen} disablePast={!isEdit} />
+          <Field.DateTimePicker
+            name="start"
+            label={t('form_start')}
+            disabled={isOpen}
+            disablePast={!isEdit}
+          />
           <Field.DateTimePicker
             name="end"
             label={t('form_end')}
             disabled={isOpen}
-            minDateTime={watchStart ? new Date(watchStart) : undefined}
+            minDateTime={watchStart ? dayjs(watchStart) : undefined}
           />
           <Field.DateTimePicker
             name="limitDateSubscribe"
             label={t('form_limit_date')}
-            maxDateTime={watchStart ? new Date(watchStart) : undefined}
+            maxDateTime={watchStart ? dayjs(watchStart) : undefined}
             slotProps={{ textField: { helperText: t('form_limit_date_hint') } }}
           />
           <Field.Text

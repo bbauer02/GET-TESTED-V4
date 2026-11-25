@@ -65,6 +65,28 @@ export async function deleteScheduledExam(scheduledExamId) {
 }
 
 // ----------------------------------------------------------------------
+// Session : revalidation du cache
+// ----------------------------------------------------------------------
+
+// Clés dépendant du statut ou de l'existence d'une session : listes et compteurs de sessions,
+// inscriptions et fiche de l'institut, recherche publique
+const SESSION_DEPENDENT_KEY = /^\/api\/(sessions$|institutes\/[^/]+(\/sessions|\/enrollments)?$)/;
+
+/**
+ * Revalide toutes les données SWR qui dépendent d'une session après une création,
+ * une modification, un changement de statut ou une suppression.
+ */
+export function revalidateSessionData(sessionId) {
+  const detailsKey = sessionId ? endpoints.session.details(toId(sessionId)) : null;
+
+  return globalMutate((key) => {
+    const url = Array.isArray(key) ? key[0] : key;
+    if (typeof url !== 'string') return false;
+    return url === detailsKey || SESSION_DEPENDENT_KEY.test(url.split('?')[0]);
+  });
+}
+
+// ----------------------------------------------------------------------
 // Session : annulation
 // ----------------------------------------------------------------------
 
@@ -79,12 +101,15 @@ export async function transitionSession(sessionId, transition, extra = {}) {
     { transition, ...extra },
     MERGE_PATCH_HEADERS
   );
+  await revalidateSessionData(sessionId);
   return response.data;
 }
 
 /** Suppression d'une session en brouillon (soft delete côté API). */
 export async function deleteDraftSession(sessionId) {
   await axios.delete(`/api/sessions/${toId(sessionId)}`);
+  // Pas de revalidation du détail : la session n'existe plus
+  await revalidateSessionData();
 }
 
 // ----------------------------------------------------------------------

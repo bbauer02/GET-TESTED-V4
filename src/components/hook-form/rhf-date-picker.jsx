@@ -14,6 +14,20 @@ function normalizeDateValue(value) {
   return parsed?.isValid() ? parsed : null;
 }
 
+// Les pickers MUI attendent des objets dayjs : les bornes passées en Date ou en string ISO
+// provoquent « value.isValid is not a function »
+const DATE_BOUND_PROPS = ['minDate', 'maxDate', 'minDateTime', 'maxDateTime', 'minTime', 'maxTime'];
+
+function normalizeDateProps(props) {
+  const normalized = { ...props };
+  DATE_BOUND_PROPS.forEach((prop) => {
+    if (normalized[prop] !== undefined) {
+      normalized[prop] = normalizeDateValue(normalized[prop]) ?? undefined;
+    }
+  });
+  return normalized;
+}
+
 // ----------------------------------------------------------------------
 
 export function RHFDatePicker({ name, slotProps, ...other }) {
@@ -44,7 +58,7 @@ export function RHFDatePicker({ name, slotProps, ...other }) {
               helperText: error?.message ?? slotProps?.textField?.helperText,
             },
           }}
-          {...other}
+          {...normalizeDateProps(other)}
         />
       )}
     />
@@ -81,7 +95,7 @@ export function RHFTimePicker({ name, slotProps, ...other }) {
               helperText: error?.message ?? slotProps?.textField?.helperText,
             },
           }}
-          {...other}
+          {...normalizeDateProps(other)}
         />
       )}
     />
@@ -118,7 +132,7 @@ export function RHFDateTimePicker({ name, slotProps, ...other }) {
               helperText: error?.message ?? slotProps?.textField?.helperText,
             },
           }}
-          {...other}
+          {...normalizeDateProps(other)}
         />
       )}
     />

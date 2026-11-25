@@ -1,7 +1,7 @@
 'use client';
 
 import { useBoolean } from 'minimal-shared/hooks';
-import { useMemo, useState, useCallback } from 'react';
+import { useRef, useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -26,7 +26,6 @@ import {
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
-import { SearchNotFound } from 'src/components/search-not-found';
 
 import { InstituteMemberInviteDialog } from './institute-member-invite-dialog';
 import {
@@ -37,7 +36,14 @@ import {
 
 // ----------------------------------------------------------------------
 
-export function InstituteFicheTeam({ memberships, instituteId, title, hideTitle = false, sx, ...other }) {
+export function InstituteFicheTeam({
+  memberships,
+  instituteId,
+  title,
+  hideTitle = false,
+  sx,
+  ...other
+}) {
   const { t } = useTranslate('institute_space');
 
   const inviteDialog = useBoolean();
@@ -46,6 +52,46 @@ export function InstituteFicheTeam({ memberships, instituteId, title, hideTitle 
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedId, setSelectedId] = useState(null);
+
+  // Hauteur figée pendant le filtrage : sans elle, la grille qui rétrécit fait remonter la page
+  const contentRef = useRef(null);
+  const [contentMinHeight, setContentMinHeight] = useState(0);
+
+  const freezeContentHeight = useCallback(() => {
+    const height = contentRef.current?.offsetHeight || 0;
+    setContentMinHeight((prev) => Math.max(prev, height));
+  }, []);
+
+  const handleChangeSearch = useCallback(
+    (event) => {
+      freezeContentHeight();
+      setSearchQuery(event.target.value);
+    },
+    [freezeContentHeight]
+  );
+
+  const handleChangeRole = useCallback(
+    (event) => {
+      freezeContentHeight();
+      setRoleFilter(event.target.value);
+    },
+    [freezeContentHeight]
+  );
+
+  const handleChangeStatus = useCallback(
+    (event) => {
+      freezeContentHeight();
+      setStatusFilter(event.target.value);
+    },
+    [freezeContentHeight]
+  );
+
+  const handleResetFilters = useCallback(() => {
+    setSearchQuery('');
+    setRoleFilter('all');
+    setStatusFilter('all');
+    setContentMinHeight(0);
+  }, []);
 
   const roleLabels = useMemo(
     () => Object.fromEntries(MEMBER_ROLES.map((role) => [role, t(`role_${role.toLowerCase()}`)])),
@@ -112,7 +158,7 @@ export function InstituteFicheTeam({ memberships, instituteId, title, hideTitle 
     >
       <TextField
         value={searchQuery}
-        onChange={(event) => setSearchQuery(event.target.value)}
+        onChange={handleChangeSearch}
         placeholder={t('team_search')}
         slotProps={{
           input: {
@@ -130,7 +176,7 @@ export function InstituteFicheTeam({ memberships, instituteId, title, hideTitle 
         select
         label={t('team_filter_role')}
         value={roleFilter}
-        onChange={(event) => setRoleFilter(event.target.value)}
+        onChange={handleChangeRole}
         sx={{ width: { xs: 1, md: 200 } }}
       >
         <MenuItem value="all">{t('filter_all')}</MenuItem>
@@ -145,7 +191,7 @@ export function InstituteFicheTeam({ memberships, instituteId, title, hideTitle 
         select
         label={t('team_filter_status')}
         value={statusFilter}
-        onChange={(event) => setStatusFilter(event.target.value)}
+        onChange={handleChangeStatus}
         sx={{ width: { xs: 1, md: 200 } }}
       >
         <MenuItem value="all">{t('filter_all')}</MenuItem>
@@ -210,7 +256,32 @@ export function InstituteFicheTeam({ memberships, instituteId, title, hideTitle 
     }
 
     if (notFound) {
-      return <SearchNotFound query={searchQuery} sx={{ py: 10 }} />;
+      const criteria = [
+        searchQuery && `« ${searchQuery} »`,
+        roleFilter !== 'all' && `${t('team_filter_role')} : ${roleLabels[roleFilter]}`,
+        statusFilter !== 'all' &&
+          `${t('team_filter_status')} : ${t(`member_status_${statusFilter.toLowerCase()}`)}`,
+      ].filter(Boolean);
+
+      return (
+        <EmptyContent
+          filled
+          title={t('team_no_match')}
+          description={t('team_no_match_desc', { criteria: criteria.join(' · ') })}
+          sx={{ py: 10 }}
+          action={
+            <Button
+              variant="outlined"
+              color="inherit"
+              onClick={handleResetFilters}
+              startIcon={<Iconify icon="solar:restart-bold" />}
+              sx={{ mt: 2 }}
+            >
+              {t('team_reset_filters')}
+            </Button>
+          }
+        />
+      );
     }
 
     return renderGrid();
@@ -221,7 +292,9 @@ export function InstituteFicheTeam({ memberships, instituteId, title, hideTitle 
       {renderHeader()}
       {renderFilters()}
       {renderCount()}
-      {renderContent()}
+      <Box ref={contentRef} sx={{ minHeight: hasFilters ? contentMinHeight : 0 }}>
+        {renderContent()}
+      </Box>
 
       <InstituteMemberInviteDialog
         open={inviteDialog.value}

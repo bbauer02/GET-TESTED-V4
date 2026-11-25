@@ -92,6 +92,9 @@ export function EnrollmentStepExams({ session, selectedExamIds, onToggleExam, on
             <Typography variant="h6">{t('total')}</Typography>
             <Typography variant="h4" color="primary">
               {fCurrency(total)}
+              <Typography component="span" variant="subtitle2" sx={{ ml: 0.75 }}>
+                {t('price_ttc')}
+              </Typography>
             </Typography>
           </Stack>
         </CardContent>
@@ -173,6 +176,13 @@ function ExamRow({ scheduledExam, mandatory, selected, onToggle, t }) {
 
         <Typography variant="subtitle1" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
           {fCurrency(price)}
+          <Typography
+            component="span"
+            variant="caption"
+            sx={{ ml: 0.5, color: 'text.secondary', fontWeight: 'fontWeightMedium' }}
+          >
+            {t('price_ttc')}
+          </Typography>
         </Typography>
       </CardContent>
     </Card>

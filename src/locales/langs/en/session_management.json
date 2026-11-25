@@ -124,6 +124,7 @@
   "transition_validate_confirm": "Validate permanently",
   "transition_reopen_from_locked_title": "Reopen enrollments?",
   "transition_reopen_locked_desc": "Set a new enrollment deadline: the session will be open again until that date.",
+  "transition_reopen_locked_button": "Unlock enrollments",
   "transition_new_limit_date": "New enrollment deadline",
   "transition_new_limit_date_hint": "Must be in the future and before the session starts ({{date}}).",
   "transition_reopen_from_locked_confirm": "Reopen enrollments",

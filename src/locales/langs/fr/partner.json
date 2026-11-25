@@ -37,5 +37,19 @@
   "validation_password_min": "6 caractères minimum",
   "validation_institute_name_required": "Le nom de l'institut est requis",
   "validation_siren_max": "9 caractères maximum",
-  "validation_siret_max": "14 caractères maximum"
+  "validation_siret_max": "14 caractères maximum",
+  "civility": "Civilité",
+  "civility_mr": "M.",
+  "civility_mrs": "Mme",
+  "civility_miss": "Mlle",
+  "civility_other": "Autre",
+  "confirm_password": "Confirmer le mot de passe",
+  "password_hint": "8 caractères minimum",
+  "validation_civility_required": "La civilité est requise",
+  "validation_password_min_8": "8 caractères minimum",
+  "validation_confirm_password_required": "Confirmez le mot de passe",
+  "validation_passwords_mismatch": "Les mots de passe ne correspondent pas",
+  "account_fix_errors": "Corrigez les informations de votre compte.",
+  "institute_creation_error_account_ok": "Votre compte a été créé mais l'institut n'a pas pu l'être. Vérifiez les informations puis réessayez.",
+  "connected_as": "Vous êtes connecté en tant que {{name}} : l'institut sera rattaché à votre compte et vous en serez l'administrateur."
 }

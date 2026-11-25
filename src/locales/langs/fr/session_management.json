@@ -124,6 +124,7 @@
   "transition_validate_confirm": "Valider définitivement",
   "transition_reopen_from_locked_title": "Rouvrir les inscriptions ?",
   "transition_reopen_locked_desc": "Fixez une nouvelle date limite d'inscription : la session sera de nouveau ouverte jusqu'à cette date.",
+  "transition_reopen_locked_button": "Déverrouiller les inscriptions",
   "transition_new_limit_date": "Nouvelle date limite d'inscription",
   "transition_new_limit_date_hint": "Doit être dans le futur et avant le début de la session ({{date}}).",
   "transition_reopen_from_locked_confirm": "Rouvrir les inscriptions",

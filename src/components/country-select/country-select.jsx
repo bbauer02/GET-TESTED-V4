@@ -15,15 +15,15 @@ import { FlagIcon } from '../flag-icon';
 
 // ----------------------------------------------------------------------
 
-const getCountry = (inputValue) =>
-  countries.find(
-    (country) =>
-      country.label === inputValue || country.code === inputValue || country.phone === inputValue
-  ) ?? {
-    code: '',
-    label: '',
-    phone: '',
-  };
+const EMPTY_COUNTRY = { code: '', label: '', phone: '' };
+
+// Index (libellé, code, indicatif) -> pays : recherche en O(1) au rendu de chaque option
+const countryIndex = new Map();
+countries.forEach((country) => {
+  [country.phone, country.code, country.label].forEach((key) => countryIndex.set(key, country));
+});
+
+const getCountry = (inputValue) => countryIndex.get(inputValue) ?? EMPTY_COUNTRY;
 
 export function CountrySelect({
   id,
@@ -36,6 +36,7 @@ export function CountrySelect({
   hiddenLabel,
   placeholder,
   displayValue = 'label',
+  showPhone = true,
   ...other
 }) {
   const uniqueId = useId();
@@ -50,25 +51,28 @@ export function CountrySelect({
     [displayValue]
   );
 
-  const renderOption = useCallback((props, option) => {
-    const { key, ...otherProps } = props;
-    const country = getCountry(option);
+  const renderOption = useCallback(
+    (props, option) => {
+      const { key, ...otherProps } = props;
+      const country = getCountry(option);
 
-    return (
-      <li key={key} {...otherProps}>
-        <FlagIcon
-          code={country.code}
-          sx={{
-            mr: 1,
-            width: 22,
-            height: 22,
-            borderRadius: '50%',
-          }}
-        />
-        {country.label} ({country.code}) +{country.phone}
-      </li>
-    );
-  }, []);
+      return (
+        <li key={key} {...otherProps}>
+          <FlagIcon
+            code={country.code}
+            sx={{
+              mr: 1,
+              width: 22,
+              height: 22,
+              borderRadius: '50%',
+            }}
+          />
+          {country.label} ({country.code}){showPhone && ` +${country.phone}`}
+        </li>
+      );
+    },
+    [showPhone]
+  );
 
   const renderInput = useCallback(
     (params) => {

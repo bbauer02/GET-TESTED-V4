@@ -1,20 +1,24 @@
 'use client';
 
 import { z } from 'zod';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { varAlpha } from 'minimal-shared/utils';
+import { useBoolean } from 'minimal-shared/hooks';
 import { zodResolver } from '@hookform/resolvers/zod';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Step from '@mui/material/Step';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Stepper from '@mui/material/Stepper';
+import MenuItem from '@mui/material/MenuItem';
 import StepLabel from '@mui/material/StepLabel';
 import Container from '@mui/material/Container';
 import { useTheme } from '@mui/material/styles';
+import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -29,7 +33,43 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
-import { setSession } from 'src/auth/context/jwt/utils';
+import { useAuthContext } from 'src/auth/hooks';
+import { getErrorMessage } from 'src/auth/utils';
+import { signInWithPassword } from 'src/auth/context/jwt';
+
+// ----------------------------------------------------------------------
+
+const ACCOUNT_FIELDS = [
+  'civility',
+  'firstname',
+  'lastname',
+  'email',
+  'password',
+  'confirmPassword',
+];
+
+const INSTITUTE_DEFAULTS = {
+  instituteLabel: '',
+  instituteEmail: '',
+  instituteSiteweb: '',
+  address1: '',
+  zipcode: '',
+  city: '',
+  legalForm: '',
+  siren: '',
+  siret: '',
+  vatNumber: '',
+  rcsCity: '',
+};
+
+const ACCOUNT_DEFAULTS = {
+  civility: '',
+  firstname: '',
+  lastname: '',
+  email: '',
+  password: '',
+  confirmPassword: '',
+};
 
 // ----------------------------------------------------------------------
 
@@ -37,19 +77,24 @@ export function DevenirPartenaireView() {
   const { t } = useTranslate('partner');
   const theme = useTheme();
   const router = useRouter();
+  const showPassword = useBoolean();
+
+  const { user, authenticated, checkUserSession } = useAuthContext();
+
+  // Utilisateur déjà connecté : l'institut est rattaché à son compte, l'étape « Votre compte » est sautée
+  const isAuth = !!authenticated && !!user;
+
+  // Compte créé lors d'une tentative précédente (création de l'institut échouée) : ne pas le recréer
+  const accountCreated = useRef(false);
+
   const [activeStep, setActiveStep] = useState(0);
+  const currentStep = isAuth ? 1 : activeStep;
 
-  const STEPS = [t('step_account'), t('step_institute')];
+  const STEPS = isAuth ? [t('step_institute')] : [t('step_account'), t('step_institute')];
 
-  const FullSchema = z.object({
-    // Account
-    firstName: z.string().min(1, { message: t('validation_firstname_required') }),
-    lastName: z.string().min(1, { message: t('validation_lastname_required') }),
-    email: z.string().min(1, { message: t('validation_email_required') }).email({ message: t('validation_email_invalid') }),
-    password: z.string().min(6, { message: t('validation_password_min') }),
-    // Institute
+  const InstituteSchema = z.object({
     instituteLabel: z.string().min(1, { message: t('validation_institute_name_required') }),
-    instituteEmail: z.string().email({ message: t('validation_email_invalid') }).or(z.literal('')),
+    instituteEmail: z.email({ message: t('validation_email_invalid') }).or(z.literal('')),
     instituteSiteweb: z.string(),
     address1: z.string(),
     zipcode: z.string(),
@@ -61,36 +106,54 @@ export function DevenirPartenaireView() {
     rcsCity: z.string(),
   });
 
+  // Règles alignées sur l'API (POST /api/auth/register) : civilité, prénom, nom requis, mot de passe de 8 caractères min.
+  const AccountSchema = z.object({
+    civility: z.string().min(1, { message: t('validation_civility_required') }),
+    firstname: z
+      .string()
+      .trim()
+      .min(1, { message: t('validation_firstname_required') }),
+    lastname: z
+      .string()
+      .trim()
+      .min(1, { message: t('validation_lastname_required') }),
+    email: z
+      .string()
+      .min(1, { message: t('validation_email_required') })
+      .email({ message: t('validation_email_invalid') }),
+    password: z.string().min(8, { message: t('validation_password_min_8') }),
+    confirmPassword: z.string().min(1, { message: t('validation_confirm_password_required') }),
+  });
+
+  const FullSchema = isAuth
+    ? InstituteSchema
+    : AccountSchema.extend(InstituteSchema.shape).refine(
+        (data) => data.password === data.confirmPassword,
+        {
+          message: t('validation_passwords_mismatch'),
+          path: ['confirmPassword'],
+          // Comparer seulement quand les deux champs sont valides (indépendamment de l'étape institut)
+          when: (payload) =>
+            AccountSchema.pick({ password: true, confirmPassword: true }).safeParse(payload.value)
+              .success,
+        }
+      );
+
   const methods = useForm({
     mode: 'onSubmit',
     resolver: zodResolver(FullSchema),
-    defaultValues: {
-      firstName: '',
-      lastName: '',
-      email: '',
-      password: '',
-      instituteLabel: '',
-      instituteEmail: '',
-      instituteSiteweb: '',
-      address1: '',
-      zipcode: '',
-      city: '',
-      legalForm: '',
-      siren: '',
-      siret: '',
-      vatNumber: '',
-      rcsCity: '',
-    },
+    defaultValues: { ...ACCOUNT_DEFAULTS, ...INSTITUTE_DEFAULTS },
   });
 
   const {
     trigger,
+    setError,
     handleSubmit,
     formState: { isSubmitting },
   } = methods;
 
   const handleNext = async () => {
-    const isValid = await trigger(['firstName', 'lastName', 'email', 'password']);
+    const isValid = await trigger(ACCOUNT_FIELDS);
     if (isValid) {
       setActiveStep(1);
     }
@@ -100,26 +163,45 @@ export function DevenirPartenaireView() {
     setActiveStep(0);
   };
 
+  const createAccount = async (data) => {
+    try {
+      await axios.post(
+        endpoints.auth.signUp,
+        {
+          civility: data.civility,
+          firstname: data.firstname.trim(),
+          lastname: data.lastname.trim(),
+          email: data.email,
+          password: data.password,
+        },
+        // Erreurs de validation (ex. email déjà utilisé) affichées sur les champs : pas de log console
+        { expectedStatuses: [422] }
+      );
+    } catch (error) {
+      const violations = error?.violations || [];
+      const accountViolations = violations.filter((v) => ACCOUNT_FIELDS.includes(v.propertyPath));
+
+      if (accountViolations.length) {
+        accountViolations.forEach((v) => setError(v.propertyPath, { message: v.message }));
+        setActiveStep(0);
+        const handled = new Error(t('account_fix_errors'));
+        handled.handled = true;
+        throw handled;
+      }
+      throw error;
+    }
+
+    // L'inscription ne renvoie pas de jeton : connexion avec les identifiants saisis
+    await signInWithPassword({ email: data.email, password: data.password });
+    accountCreated.current = true;
+  };
+
   const onSubmit = handleSubmit(async (data) => {
     try {
-      // Step 1: Register the user
-      const registerRes = await axios.post(endpoints.auth.signUp, {
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email,
-        password: data.password,
-      });
-
-      const { access_token } = registerRes.data;
-
-      if (!access_token) {
-        throw new Error(t('account_creation_error'));
+      if (!isAuth && !accountCreated.current) {
+        await createAccount(data);
       }
 
-      // Step 2: Set the session (stores token + sets Authorization header)
-      await setSession(access_token);
-
-      // Step 3: Create the institute
       await axios.post(endpoints.institute.list, {
         label: data.instituteLabel,
         email: data.instituteEmail || null,
@@ -138,11 +220,20 @@ export function DevenirPartenaireView() {
         rcsCity: data.rcsCity || null,
       });
 
+      // Recharge l'utilisateur (nouvelle appartenance à l'institut) avant d'ouvrir l'espace institut
+      await checkUserSession?.();
+
       toast.success(t('success_toast'));
       router.push(paths.dashboard.espaceInstitut.root);
     } catch (error) {
-      console.error(error);
-      toast.error(error?.message || t('error_toast'));
+      if (!error?.handled) {
+        console.error(error);
+      }
+      toast.error(
+        accountCreated.current
+          ? t('institute_creation_error_account_ok')
+          : getErrorMessage(error) || t('error_toast')
+      );
     }
   });
 
@@ -175,7 +266,7 @@ export function DevenirPartenaireView() {
   );
 
   const renderStepper = () => (
-    <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: 4 }}>
+    <Stepper activeStep={isAuth ? 0 : activeStep} alternativeLabel sx={{ mb: 4 }}>
       {STEPS.map((label) => (
         <Step key={label}>
           <StepLabel>{label}</StepLabel>
@@ -184,8 +275,27 @@ export function DevenirPartenaireView() {
     </Stepper>
   );
 
+  const renderPasswordAdornments = () => ({
+    startAdornment: (
+      <InputAdornment position="start">
+        <Iconify
+          icon="solar:lock-keyhole-bold-duotone"
+          width={22}
+          sx={{ color: 'text.disabled' }}
+        />
+      </InputAdornment>
+    ),
+    endAdornment: (
+      <InputAdornment position="end">
+        <IconButton onClick={showPassword.onToggle} edge="end">
+          <Iconify icon={showPassword.value ? 'solar:eye-bold' : 'solar:eye-closed-bold'} />
+        </IconButton>
+      </InputAdornment>
+    ),
+  });
+
   const renderAccountStep = () => (
-    <Stack spacing={3} sx={{ display: activeStep === 0 ? 'flex' : 'none' }}>
+    <Stack spacing={3} sx={{ display: currentStep === 0 ? 'flex' : 'none' }}>
       <Typography variant="h6" sx={{ fontWeight: 700 }}>
         {t('personal_info')}
       </Typography>
@@ -195,30 +305,44 @@ export function DevenirPartenaireView() {
           rowGap: 3,
           columnGap: 2,
           display: 'grid',
-          gridTemplateColumns: { xs: 'repeat(1, 1fr)', sm: 'repeat(2, 1fr)' },
+          gridTemplateColumns: { xs: 'repeat(1, 1fr)', sm: '160px repeat(2, 1fr)' },
         }}
       >
+        <Field.Select name="civility" label={t('civility')}>
+          <MenuItem value="M">{t('civility_mr')}</MenuItem>
+          <MenuItem value="MME">{t('civility_mrs')}</MenuItem>
+          <MenuItem value="MLLE">{t('civility_miss')}</MenuItem>
+          <MenuItem value="AUTRE">{t('civility_other')}</MenuItem>
+        </Field.Select>
         <Field.Text
-          name="firstName"
+          name="firstname"
           label={t('firstname')}
           slotProps={{
             input: {
               startAdornment: (
                 <InputAdornment position="start">
-                  <Iconify icon="solar:user-bold-duotone" width={22} sx={{ color: 'text.disabled' }} />
+                  <Iconify
+                    icon="solar:user-bold-duotone"
+                    width={22}
+                    sx={{ color: 'text.disabled' }}
+                  />
                 </InputAdornment>
               ),
             },
           }}
         />
         <Field.Text
-          name="lastName"
+          name="lastname"
           label={t('lastname')}
           slotProps={{
             input: {
               startAdornment: (
                 <InputAdornment position="start">
-                  <Iconify icon="solar:user-bold-duotone" width={22} sx={{ color: 'text.disabled' }} />
+                  <Iconify
+                    icon="solar:user-bold-duotone"
+                    width={22}
+                    sx={{ color: 'text.disabled' }}
+                  />
                 </InputAdornment>
               ),
             },
@@ -233,27 +357,39 @@ export function DevenirPartenaireView() {
           input: {
             startAdornment: (
               <InputAdornment position="start">
-                <Iconify icon="solar:letter-bold-duotone" width={22} sx={{ color: 'text.disabled' }} />
+                <Iconify
+                  icon="solar:letter-bold-duotone"
+                  width={22}
+                  sx={{ color: 'text.disabled' }}
+                />
               </InputAdornment>
             ),
           },
         }}
       />
 
-      <Field.Text
-        name="password"
-        label={t('password')}
-        type="password"
-        slotProps={{
-          input: {
-            startAdornment: (
-              <InputAdornment position="start">
-                <Iconify icon="solar:lock-keyhole-bold-duotone" width={22} sx={{ color: 'text.disabled' }} />
-              </InputAdornment>
-            ),
-          },
+      <Box
+        sx={{
+          rowGap: 3,
+          columnGap: 2,
+          display: 'grid',
+          gridTemplateColumns: { xs: 'repeat(1, 1fr)', sm: 'repeat(2, 1fr)' },
         }}
-      />
+      >
+        <Field.Text
+          name="password"
+          label={t('password')}
+          helperText={t('password_hint')}
+          type={showPassword.value ? 'text' : 'password'}
+          slotProps={{ input: renderPasswordAdornments() }}
+        />
+        <Field.Text
+          name="confirmPassword"
+          label={t('confirm_password')}
+          type={showPassword.value ? 'text' : 'password'}
+          slotProps={{ input: renderPasswordAdornments() }}
+        />
+      </Box>
 
       <Button
         size="large"
@@ -268,7 +404,15 @@ export function DevenirPartenaireView() {
   );
 
   const renderInstituteStep = () => (
-    <Stack spacing={3} sx={{ display: activeStep === 1 ? 'flex' : 'none' }}>
+    <Stack spacing={3} sx={{ display: currentStep === 1 ? 'flex' : 'none' }}>
+      {isAuth && (
+        <Alert severity="info" icon={<Iconify icon="solar:user-check-bold" />}>
+          {t('connected_as', {
+            name: [user.firstname, user.lastname].filter(Boolean).join(' ') || user.email,
+          })}
+        </Alert>
+      )}
+
       <Typography variant="h6" sx={{ fontWeight: 700 }}>
         {t('institute_info')}
       </Typography>
@@ -289,7 +433,11 @@ export function DevenirPartenaireView() {
             input: {
               startAdornment: (
                 <InputAdornment position="start">
-                  <Iconify icon="solar:buildings-2-bold-duotone" width={22} sx={{ color: 'text.disabled' }} />
+                  <Iconify
+                    icon="solar:buildings-2-bold-duotone"
+                    width={22}
+                    sx={{ color: 'text.disabled' }}
+                  />
                 </InputAdornment>
               ),
             },
@@ -335,15 +483,21 @@ export function DevenirPartenaireView() {
         <Field.Text name="rcsCity" label={t('rcs_city')} />
       </Box>
 
-      <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', pt: 1 }}>
-        <Button
-          size="large"
-          variant="outlined"
-          onClick={handleBack}
-          startIcon={<Iconify icon="eva:arrow-back-fill" />}
-        >
-          {t('back')}
-        </Button>
+      <Stack
+        direction="row"
+        spacing={2}
+        sx={{ justifyContent: isAuth ? 'flex-end' : 'space-between', pt: 1 }}
+      >
+        {!isAuth && (
+          <Button
+            size="large"
+            variant="outlined"
+            onClick={handleBack}
+            startIcon={<Iconify icon="eva:arrow-back-fill" />}
+          >
+            {t('back')}
+          </Button>
+        )}
 
         <LoadingButton
           size="large"
@@ -367,25 +521,28 @@ export function DevenirPartenaireView() {
         {renderStepper()}
 
         <Form methods={methods} onSubmit={onSubmit}>
-          {renderAccountStep()}
+          {!isAuth && renderAccountStep()}
           {renderInstituteStep()}
         </Form>
       </Card>
 
-      <Typography
-        variant="body2"
-        sx={{ color: 'text.secondary', textAlign: 'center', mt: 4 }}
-      >
-        {t('already_account')}{' '}
-        <Typography
-          component="a"
-          href={paths.auth.jwt.signIn}
-          variant="subtitle2"
-          sx={{ color: 'primary.main', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
-        >
-          {t('sign_in')}
+      {!isAuth && (
+        <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center', mt: 4 }}>
+          {t('already_account')}{' '}
+          <Typography
+            component="a"
+            href={`${paths.auth.jwt.signIn}?${new URLSearchParams({ returnTo: paths.devenirPartenaire })}`}
+            variant="subtitle2"
+            sx={{
+              color: 'primary.main',
+              textDecoration: 'none',
+              '&:hover': { textDecoration: 'underline' },
+            }}
+          >
+            {t('sign_in')}
+          </Typography>
         </Typography>
-      </Typography>
+      )}
     </Container>
   );
 }

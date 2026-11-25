@@ -1,13 +1,14 @@
 'use client';
 
 import { varAlpha } from 'minimal-shared/utils';
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import ListItemText from '@mui/material/ListItemText';
 
@@ -37,29 +38,32 @@ export function InstituteProfileCover({
   const dragRef = useRef({ dragging: false, startY: 0, startPos: 0 });
   const containerRef = useRef(null);
 
-  const handleMouseDown = useCallback((e) => {
-    if (!repositioning) return;
-    e.preventDefault();
-    dragRef.current = { dragging: true, startY: e.clientY, startPos: posY };
+  const handleMouseDown = useCallback(
+    (e) => {
+      if (!repositioning) return;
+      e.preventDefault();
+      dragRef.current = { dragging: true, startY: e.clientY, startPos: posY };
 
-    const handleMouseMove = (ev) => {
-      if (!dragRef.current.dragging) return;
-      const containerHeight = containerRef.current?.offsetHeight || 290;
-      const deltaPixels = ev.clientY - dragRef.current.startY;
-      const deltaPercent = (deltaPixels / containerHeight) * 100;
-      const newPos = Math.max(0, Math.min(100, dragRef.current.startPos + deltaPercent));
-      setPosY(newPos);
-    };
+      const handleMouseMove = (ev) => {
+        if (!dragRef.current.dragging) return;
+        const containerHeight = containerRef.current?.offsetHeight || 290;
+        const deltaPixels = ev.clientY - dragRef.current.startY;
+        const deltaPercent = (deltaPixels / containerHeight) * 100;
+        const newPos = Math.max(0, Math.min(100, dragRef.current.startPos + deltaPercent));
+        setPosY(newPos);
+      };
 
-    const handleMouseUp = () => {
-      dragRef.current.dragging = false;
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
+      const handleMouseUp = () => {
+        dragRef.current.dragging = false;
+        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('mouseup', handleMouseUp);
+      };
 
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-  }, [repositioning, posY]);
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    },
+    [repositioning, posY]
+  );
 
   const handleSavePosition = useCallback(() => {
     setRepositioning(false);
@@ -70,6 +74,16 @@ export function InstituteProfileCover({
     setRepositioning(false);
     setPosY(coverPositionY);
   }, [coverPositionY]);
+
+  // Échap annule le repositionnement
+  useEffect(() => {
+    if (!repositioning) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') handleCancelReposition();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [repositioning, handleCancelReposition]);
 
   const gradientOpacity = coverUrl ? 0.3 : 0.8;
 
@@ -96,42 +110,50 @@ export function InstituteProfileCover({
       ]}
       {...other}
     >
-      {/* Repositioning overlay */}
+      {/* Repositioning overlay : actions en haut à droite, hors de la barre d'onglets */}
       {repositioning && (
-        <Box
+        <Stack
+          direction="row"
+          spacing={1}
+          onMouseDown={(event) => event.stopPropagation()}
           sx={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
+            top: 16,
+            right: 16,
             zIndex: 20,
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'center',
-            pb: 2,
-            pointerEvents: 'none',
+            position: 'absolute',
+            alignItems: 'center',
           }}
         >
-          <Stack direction="row" spacing={1} sx={{ pointerEvents: 'auto' }}>
-            <Button
-              variant="contained"
-              size="small"
-              onClick={handleSavePosition}
-              startIcon={<Iconify icon="solar:check-circle-bold" />}
-            >
-              Enregistrer
-            </Button>
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={handleCancelReposition}
-              sx={{ color: 'common.white', borderColor: 'rgba(255,255,255,0.5)' }}
-            >
-              Annuler
-            </Button>
-          </Stack>
-        </Box>
+          <Typography
+            variant="caption"
+            sx={{
+              px: 1.5,
+              py: 0.75,
+              borderRadius: 1,
+              bgcolor: 'rgba(0,0,0,0.54)',
+              display: { xs: 'none', sm: 'block' },
+            }}
+          >
+            Glissez l&apos;image pour la repositionner
+          </Typography>
+          <Button
+            variant="contained"
+            color="inherit"
+            size="small"
+            onClick={handleCancelReposition}
+            startIcon={<Iconify icon="mingcute:close-line" />}
+          >
+            Annuler
+          </Button>
+          <Button
+            variant="contained"
+            size="small"
+            onClick={handleSavePosition}
+            startIcon={<Iconify icon="solar:check-circle-bold" />}
+          >
+            Enregistrer
+          </Button>
+        </Stack>
       )}
 
       {/* Cover edit buttons */}

@@ -98,5 +98,6 @@
   "already_have_account": "Already have an account?",
   "sign_in_to_continue": "Sign in to continue",
   "account_exists_sign_in": "An account already exists with this email. Sign in to continue your enrollment.",
-  "reset_filters": "Reset filters"
+  "reset_filters": "Reset filters",
+  "price_ttc": "incl. VAT"
 }

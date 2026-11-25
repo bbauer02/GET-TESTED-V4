@@ -59,7 +59,7 @@ const prodDefaults = {
 
 // ----------------------------------------------------------------------
 
-export function EnrollmentStepRegister({ registrationData, onNext, onBack }) {
+export function EnrollmentStepRegister({ registrationData, onNext, onBack, onSignIn }) {
   const { t } = useTranslate('sessions');
   const showPassword = useBoolean();
   const pathname = usePathname();
@@ -102,7 +102,13 @@ export function EnrollmentStepRegister({ registrationData, onNext, onBack }) {
       <Stack spacing={3}>
         <Alert severity="info" icon={<Iconify icon="solar:user-check-bold" />}>
           {t('already_have_account')}{' '}
-          <Link component={RouterLink} href={signInHref} underline="always" sx={{ fontWeight: 600 }}>
+          <Link
+            component={RouterLink}
+            href={signInHref}
+            onClick={onSignIn}
+            underline="always"
+            sx={{ fontWeight: 600 }}
+          >
             {t('sign_in_to_continue')}
           </Link>
         </Alert>
@@ -165,7 +171,12 @@ export function EnrollmentStepRegister({ registrationData, onNext, onBack }) {
           <Field.Text name="city" label={t('city')} fullWidth />
         </Stack>
 
-        <Field.CountrySelect name="countryCode" label={t('country')} displayValue="code" />
+        <Field.CountrySelect
+          name="countryCode"
+          label={t('country')}
+          displayValue="code"
+          showPhone={false}
+        />
 
         {/* Actions */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', pt: 1 }}>

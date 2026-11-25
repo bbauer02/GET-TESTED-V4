@@ -99,7 +99,10 @@ axiosInstance.interceptors.response.use(
       originalRequest._retry = true;
       const newToken = await refreshAccessToken();
       if (newToken) {
-        originalRequest.headers = { ...originalRequest.headers, Authorization: `Bearer ${newToken}` };
+        originalRequest.headers = {
+          ...originalRequest.headers,
+          Authorization: `Bearer ${newToken}`,
+        };
         return axiosInstance(originalRequest);
       }
     }
@@ -111,7 +114,10 @@ axiosInstance.interceptors.response.use(
       data?.message ||
       error?.message ||
       'Something went wrong!';
-    console.error('Axios error:', message);
+    // Statuts attendus par l'appelant (ex. 404 = ressource pas encore créée) : pas de log
+    if (!originalRequest?.expectedStatuses?.includes(error?.response?.status)) {
+      console.error('Axios error:', message);
+    }
 
     // Erreur enrichie : code HTTP et erreurs de validation par champ (API Platform)
     const enrichedError = new Error(message);
