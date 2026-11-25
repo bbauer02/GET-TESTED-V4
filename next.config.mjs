@@ -29,6 +29,9 @@ const securityHeaders = [
 const nextConfig = {
   trailingSlash: true,
   poweredByHeader: false,
+  experimental: {
+    agentUpgrade: 'security',
+  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
