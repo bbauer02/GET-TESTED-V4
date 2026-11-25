@@ -40,3 +40,10 @@ tsconfig.tsbuildinfo
 /.playwright-mcp/
 /screenshots/
 /*.png
+
+# Playwright
+/e2e/.results*/
+/e2e/.report/
+
+# Fichier d environnement local
+/env
