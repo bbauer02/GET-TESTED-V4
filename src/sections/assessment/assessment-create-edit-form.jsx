@@ -312,9 +312,8 @@ export function AssessmentCreateEditForm({ currentAssessment, instituteId }) {
       });
     }
     if (isEdit) {
-      await mutate(`${endpoints.assessment.details}/${currentAssessment.id}`, undefined, {
-        revalidate: false,
-      });
+      // Rechargé sans être vidé : l'écran d'édition encore affiché montrerait « Test introuvable »
+      await mutate(`${endpoints.assessment.details}/${currentAssessment.id}`);
     }
   }
 

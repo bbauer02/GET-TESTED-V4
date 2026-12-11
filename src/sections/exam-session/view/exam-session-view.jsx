@@ -49,6 +49,16 @@ const questionKey = (question) => question?.subjectQuestionId || question?.id;
 
 const SAVE_RETRY_DELAY_MS = 3000;
 
+// Le serveur accepte encore une réponse 30 s après l'échéance (ExamAccessService::GRACE_SECONDS) + marge
+const SERVER_GRACE_MS = 35000;
+
+const FINISH_TOAST_ID = 'exam-finish';
+
+// Coupure réseau, session à renouveler ou serveur indisponible : un nouvel essai peut réussir.
+// Les autres codes (règle métier, donnée refusée) donneraient toujours le même refus.
+const isTransientError = (err) =>
+  !err.status || [401, 408, 429].includes(err.status) || err.status >= 500;
+
 // Ces endpoints renvoient des objets simples : en JSON-LD, API Platform les transformerait en collection
 const JSON_REQUEST = { headers: { Accept: 'application/json' } };
 
@@ -65,7 +75,7 @@ export function ExamSessionView({ enrollmentExamId }) {
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState({});
-  // État de sauvegarde par question : 'saving' | 'saved' | 'error'
+  // État de sauvegarde par question : 'saving' | 'saved' | 'error' (nouvel essai prévu) | 'rejected' (refusée)
   const [saveStatus, setSaveStatus] = useState({});
   const saveStatusRef = useRef({});
   const questionStartTimeRef = useRef(0);
@@ -146,10 +156,11 @@ export function ExamSessionView({ enrollmentExamId }) {
   const totalQuestions = questions.length;
   const answeredCount = Object.keys(answers).length;
   const unsavedKeys = Object.keys(answers).filter((key) => saveStatus[key] !== 'saved');
+  const hasRejected = unsavedKeys.some((key) => saveStatus[key] === 'rejected');
   const progress = totalQuestions > 0 ? ((currentIndex + 1) / totalQuestions) * 100 : 0;
 
   // ------ Sauvegarde d'une réponse (avec nouvel essai automatique) ------
-  // Renvoie true (enregistrée), false (échec, nouvel essai programmé) ou 'expired' (temps écoulé côté serveur)
+  // Renvoie true (enregistrée), false (échec passager, nouvel essai programmé) ou 'rejected' (refus définitif)
 
   const saveAnswer = useCallback(
     async (key) => {
@@ -173,16 +184,18 @@ export function ExamSessionView({ enrollmentExamId }) {
         }));
         return true;
       } catch (err) {
-        setSaveStatus((prev) => ({ ...prev, [key]: 'error' }));
-        // 409 : temps de l'épreuve écoulé, la réponse ne peut plus être enregistrée
-        if (err.status === 409 || /écoulé/i.test(err.message || '')) {
-          return 'expired';
+        if (!isTransientError(err)) {
+          // Temps écoulé, inscription annulée, réponse invalide… : on affiche le motif réel
+          setSaveStatus((prev) => ({ ...prev, [key]: 'rejected' }));
+          toast.error(err.message || t('answer_rejected'), { id: 'exam-answer-rejected' });
+          return 'rejected';
         }
+        setSaveStatus((prev) => ({ ...prev, [key]: 'error' }));
         saveTimersRef.current[key] = setTimeout(() => saveAnswer(key), SAVE_RETRY_DELAY_MS);
         return false;
       }
     },
-    [enrollmentExamId]
+    [enrollmentExamId, t]
   );
 
   useEffect(() => () => Object.values(saveTimersRef.current).forEach(clearTimeout), []);
@@ -239,53 +252,100 @@ export function ExamSessionView({ enrollmentExamId }) {
 
   // ------ Finish exam ------
 
-  const handleFinishExam = useCallback(async () => {
-    if (finishingRef.current) return;
-    finishingRef.current = true;
-    setIsSubmitting(true);
-    setShowFinishDialog(false);
+  // Renvoie 'done' (terminée), 'retry' (à retenter) ou 'stop' (refus définitif).
+  // auto : fin du temps, les échecs passagers sont retentés par l'effet ci-dessous
+  const handleFinishExam = useCallback(
+    async ({ auto = false } = {}) => {
+      if (finishingRef.current) return 'retry';
+      finishingRef.current = true;
+      setIsSubmitting(true);
+      setShowFinishDialog(false);
 
-    try {
-      // Dernière tentative d'enregistrement des seules réponses pas encore enregistrées
-      const pending = Object.keys(answersRef.current).filter(
-        (key) => saveStatusRef.current[key] !== 'saved'
-      );
-      const results = await Promise.all(pending.map((key) => saveAnswer(key)));
-
-      // Un envoi a échoué (hors temps écoulé) : on ne termine pas, le candidat doit pouvoir réessayer
-      const failedCount = results.filter((result) => result === false).length;
-      if (failedCount > 0) {
-        finishingRef.current = false;
-        setIsSubmitting(false);
-        toast.error(t('finish_blocked_unsaved', { count: failedCount }));
-        return;
-      }
-
-      const { data: result } = await axiosInstance.post(endpoints.examSession.finish(enrollmentExamId), {}, JSON_REQUEST);
-
-      // Détail par compétence affiché sur la page de résultats (non stocké côté API)
       try {
-        sessionStorage.setItem(`exam_result_${enrollmentExamId}`, JSON.stringify(result));
-      } catch {
-        // stockage indisponible : la page de résultats affichera la note seule
+        // Dernière tentative d'enregistrement des seules réponses pas encore enregistrées
+        const pending = Object.keys(answersRef.current).filter(
+          (key) => saveStatusRef.current[key] !== 'saved'
+        );
+        const results = await Promise.all(pending.map((key) => saveAnswer(key)));
+
+        // Échec passager : on ne termine pas tant que la réponse peut encore être enregistrée.
+        // Passé le délai de tolérance du serveur, elle serait refusée : on termine sans elle.
+        const failedCount = results.filter((result) => result === false).length;
+        const tooLateToSave = auto && Date.now() > endsAtMs + SERVER_GRACE_MS;
+        if (failedCount > 0 && !tooLateToSave) {
+          finishingRef.current = false;
+          if (!auto) {
+            setIsSubmitting(false);
+            toast.error(t('finish_blocked_unsaved', { count: failedCount }));
+          }
+          return 'retry';
+        }
+
+        const { data: result } = await axiosInstance.post(
+          endpoints.examSession.finish(enrollmentExamId),
+          {},
+          JSON_REQUEST
+        );
+
+        // Détail par compétence affiché sur la page de résultats (non stocké côté API)
+        try {
+          sessionStorage.setItem(`exam_result_${enrollmentExamId}`, JSON.stringify(result));
+        } catch {
+          // stockage indisponible : la page de résultats affichera la note seule
+        }
+
+        toast.success(t('finish_success'), { id: FINISH_TOAST_ID });
+        router.push(paths.dashboard.examSession.results(enrollmentExamId));
+        return 'done';
+      } catch (err) {
+        // Remise déjà prise en compte (réponse du serveur perdue, ou autre onglet)
+        if (err.status === 409 && /est terminée/i.test(err.detail || '')) {
+          toast.success(t('finish_success'), { id: FINISH_TOAST_ID });
+          router.push(paths.dashboard.examSession.results(enrollmentExamId));
+          return 'done';
+        }
+
+        finishingRef.current = false;
+        if (auto && isTransientError(err)) return 'retry';
+
+        setIsSubmitting(false);
+        toast.error(err.message || t('finish_error'), { id: FINISH_TOAST_ID });
+        return 'stop';
       }
+    },
+    [endsAtMs, enrollmentExamId, saveAnswer, router, t]
+  );
 
-      toast.success(t('finish_success'));
-      router.push(paths.dashboard.examSession.results(enrollmentExamId));
-    } catch (err) {
-      finishingRef.current = false;
-      toast.error(err.message || t('finish_error'));
-      setIsSubmitting(false);
-    }
-  }, [enrollmentExamId, saveAnswer, router, t]);
-
-  // Soumission automatique à la fin du temps
+  const finishExamRef = useRef(handleFinishExam);
   useEffect(() => {
-    if (timeLeft === 0 && examData) {
-      toast.info(t('time_up'));
-      handleFinishExam();
-    }
-  }, [timeLeft, examData, handleFinishExam, t]);
+    finishExamRef.current = handleFinishExam;
+  }, [handleFinishExam]);
+
+  // Soumission automatique à la fin du temps, retentée jusqu'à ce que le serveur l'ait reçue
+  const isTimeUp = timeLeft === 0 && !!examData;
+  useEffect(() => {
+    if (!isTimeUp) return undefined;
+
+    let cancelled = false;
+    let timer;
+
+    const attempt = async () => {
+      const outcome = await finishExamRef.current({ auto: true });
+      if (outcome === 'retry' && !cancelled) {
+        toast.loading(t('time_up_retry'), { id: FINISH_TOAST_ID });
+        timer = setTimeout(attempt, SAVE_RETRY_DELAY_MS);
+      }
+    };
+
+    toast.info(t('time_up'));
+    attempt();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isTimeUp]);
 
   // ------ Loading / Error states ------
 
@@ -359,13 +419,14 @@ export function ExamSessionView({ enrollmentExamId }) {
 
         <Tooltip
           title={
-            unsavedKeys.length ? t('unsaved_tooltip') : t('saved_tooltip')
+            (hasRejected && t('rejected_tooltip')) ||
+            (unsavedKeys.length ? t('unsaved_tooltip') : t('saved_tooltip'))
           }
         >
           <Chip
             size="small"
             variant="soft"
-            color={unsavedKeys.some((key) => saveStatus[key] === 'error') ? 'error' : unsavedKeys.length ? 'warning' : 'success'}
+            color={hasRejected || unsavedKeys.some((key) => saveStatus[key] === 'error') ? 'error' : unsavedKeys.length ? 'warning' : 'success'}
             icon={<Iconify icon={unsavedKeys.length ? 'solar:cloud-upload-bold' : 'solar:cloud-check-bold'} />}
             label={unsavedKeys.length ? t('unsaved_count', { count: unsavedKeys.length }) : t('saved')}
           />
@@ -518,7 +579,7 @@ export function ExamSessionView({ enrollmentExamId }) {
         <Button onClick={() => setShowFinishDialog(false)} color="inherit">
           {t('cancel')}
         </Button>
-        <Button onClick={handleFinishExam} variant="contained" color="error" disabled={isSubmitting}>
+        <Button onClick={() => handleFinishExam()} variant="contained" color="error" disabled={isSubmitting}>
           {t('confirm')}
         </Button>
       </DialogActions>

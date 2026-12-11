@@ -47,7 +47,13 @@ export const signUp = async ({ civility, email, password, firstname, lastname })
   await axios.post(endpoints.auth.signUp, params, { expectedStatuses: [422] });
 
   // L'inscription ne renvoie pas de jeton : connexion avec les identifiants saisis
-  await signInWithPassword({ email, password });
+  try {
+    await signInWithPassword({ email, password });
+  } catch (error) {
+    // Le compte existe : ne pas laisser croire que l'inscription a échoué
+    error.accountCreated = true;
+    throw error;
+  }
 };
 
 /** **************************************

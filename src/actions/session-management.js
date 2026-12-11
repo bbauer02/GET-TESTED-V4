@@ -173,7 +173,11 @@ export function useGetSessionDocumentPublications(sessionId) {
 }
 
 export function useGetDocumentTypes() {
-  const { data, isLoading, error } = useSWR(endpoints.documentType.list, fetcher, swrOptions);
+  const { data, isLoading, error } = useSWR(endpoints.documentType.list, fetcher, {
+    ...swrOptions,
+    // Liste modifiable depuis un autre écran : rechargée à chaque affichage
+    revalidateIfStale: true,
+  });
 
   const memoizedValue = useMemo(
     () => ({

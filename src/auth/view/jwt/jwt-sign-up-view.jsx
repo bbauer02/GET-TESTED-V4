@@ -20,6 +20,7 @@ import { RouterLink } from 'src/routes/components';
 
 import { useTranslate } from 'src/locales';
 
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field, schemaUtils } from 'src/components/hook-form';
 
@@ -93,6 +94,13 @@ export function JwtSignUpView() {
       // Compte créé et connecté : la garde « invité » redirige vers l'espace de l'utilisateur
       router.refresh();
     } catch (error) {
+      // Compte créé mais connexion automatique en échec : l'utilisateur se connecte lui-même
+      if (error?.accountCreated) {
+        toast.success(t('sign_up_created_sign_in'));
+        router.push(paths.auth.jwt.signIn);
+        return;
+      }
+
       // Erreurs de validation de l'API (ex. email déjà utilisé) : affichées sous les champs
       const fieldViolations = (error?.violations || []).filter((violation) =>
         FORM_FIELDS.includes(violation.propertyPath)

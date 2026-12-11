@@ -13,12 +13,16 @@ const swrOptions = {
   revalidateOnReconnect: false,
 };
 
+// Listes : rechargées à chaque affichage. Une liste non affichée n'est pas rafraîchie par `mutate(clé)`,
+// elle garderait donc les anciennes valeurs après une création ou une modification sur un autre écran.
+const listSwrOptions = { ...swrOptions, revalidateIfStale: true };
+
 // ----------------------------------------------------------------------
 
 export function useGetDocumentTemplates(instituteId) {
   const url = instituteId ? endpoints.documentTemplate.list(instituteId) : '';
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, listSwrOptions);
 
   const templates = extractMembers(data);
 
@@ -43,7 +47,7 @@ export function useGetDocumentTemplates(instituteId) {
 export function useGetMasterTemplates() {
   const url = endpoints.documentTemplate.masterList;
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, listSwrOptions);
 
   const templates = extractMembers(data);
 
@@ -72,7 +76,7 @@ export function useGetDocumentTypes() {
   const { data, isLoading, error, isValidating, mutate } = useSWR(
     ALL_DOCUMENT_TYPES_KEY,
     ([url]) => fetchAllMembers(url),
-    swrOptions
+    listSwrOptions
   );
 
   const memoizedValue = useMemo(() => {

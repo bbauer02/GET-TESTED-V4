@@ -3,8 +3,8 @@
 import { z } from 'zod';
 import { mutate } from 'swr';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useForm, useFieldArray, useFormContext } from 'react-hook-form';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -33,6 +33,7 @@ import { Form, Field } from 'src/components/hook-form';
 import { getErrorMessage } from 'src/auth/utils/error-message';
 import { useCurrentInstitute } from 'src/auth/hooks/use-current-institute';
 
+import { isSingleChoiceQuestion } from './utils/question-type';
 import { isAssessmentOwner } from './utils/assessment-ownership';
 
 // ----------------------------------------------------------------------
@@ -240,8 +241,7 @@ function detectQuestionType(question) {
     Array.isArray(question.choices);
   // QCU = choix unique ET exactement une bonne réponse (poids 1) ; sinon QCM
   if (isMcq) {
-    const correct = (question.choices || []).filter((c) => Number(c.weight) >= 1).length;
-    return question.isMultipleAnswer === false && correct === 1 ? 'scu' : 'mcq';
+    return isSingleChoiceQuestion(question) ? 'scu' : 'mcq';
   }
   if (question.type) return question.type;
   if (question['@type']?.toLowerCase().includes('mcq') || question.choices) return 'mcq';
@@ -424,12 +424,16 @@ export function QuestionCreateEditForm({ currentQuestion, readOnly = false, read
   }, [selectedAssessment, instituteAssessments]);
 
   // Changement de test : le niveau et les compétences de l'ancien test ne sont plus valables
-  const initialAssessmentIri = defaultValues.assessment;
+  // (au retour sur le test d'origine, on rétablit ceux de la question)
+  const previousAssessmentRef = useRef(defaultValues.assessment);
   useEffect(() => {
-    if (watchAssessment === initialAssessmentIri) return;
-    setValue('level', null);
-    setValue('skills', []);
-  }, [watchAssessment, initialAssessmentIri, setValue]);
+    if (previousAssessmentRef.current === watchAssessment) return;
+    previousAssessmentRef.current = watchAssessment;
+
+    const isOriginal = watchAssessment === defaultValues.assessment;
+    setValue('level', isOriginal ? defaultValues.level : null);
+    setValue('skills', isOriginal ? defaultValues.skills : []);
+  }, [watchAssessment, defaultValues, setValue]);
 
   // Compétences du test sélectionné (toutes les pages)
   const selectedAssessmentId = watchAssessment ? watchAssessment.split('/').pop() : null;

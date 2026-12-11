@@ -75,7 +75,7 @@ const STATUS_OPTIONS = [
 
 const TYPE_OPTIONS = [
   { value: 'all', label: 'Tous' },
-  { value: 'mcq', label: 'QCM' },
+  { value: 'mcq', label: 'QCU / QCM' },
   { value: 'fill_blank', label: 'Texte à trous' },
   { value: 'highlight', label: 'Surlignage' },
   { value: 'ordering', label: 'Ordonnancement' },

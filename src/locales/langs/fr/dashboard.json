@@ -22,6 +22,8 @@
   "status": "Statut",
   "number": "N°",
   "type": "Type",
+  "invoice_type_ENROLLMENT": "Inscription",
+  "invoice_type_PLATFORM_COMMISSION": "Commission",
   "amount": "Montant",
   "total_enrollments": "Total inscriptions",
   "upcoming": "À venir",

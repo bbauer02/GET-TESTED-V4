@@ -56,6 +56,8 @@ import { useTable, TableHeadCustom, TablePaginationCustom } from 'src/components
 import { useCurrentInstitute } from 'src/auth/hooks';
 import { getErrorMessage } from 'src/auth/utils/error-message';
 
+import { getQuestionTypeLabel } from '../utils/question-type';
+
 // ----------------------------------------------------------------------
 
 const STATUS_COLORS = {
@@ -96,14 +98,6 @@ function getLevelLabel(level) {
   if (typeof level === 'object') return level.label || null;
   return null;
 }
-
-const QUESTION_TYPE_LABELS = {
-  mcq: 'QCM',
-  fill_blank: 'Texte à trous',
-  highlight: 'Surlignage',
-  ordering: 'Ordonnancement',
-  matching: 'Appariement',
-};
 
 const QUESTION_TYPE_COLORS = {
   mcq: 'info',
@@ -652,7 +646,7 @@ export function InstituteSubjectComposeView() {
                       color={QUESTION_TYPE_COLORS[qType] || 'default'}
                       variant="soft"
                     >
-                      {QUESTION_TYPE_LABELS[qType] || qType}
+                      {getQuestionTypeLabel(question)}
                     </Label>
                     {levelLabel && (
                       <Typography variant="caption" sx={{ color: 'text.secondary' }}>
@@ -1059,7 +1053,7 @@ function AddQuestionDialog({ open, onClose, subject, subjectQuestions, institute
                             color={QUESTION_TYPE_COLORS[qType] || 'default'}
                             variant="soft"
                           >
-                            {QUESTION_TYPE_LABELS[qType] || qType}
+                            {getQuestionTypeLabel(q)}
                           </Label>
                         </TableCell>
                         <TableCell>

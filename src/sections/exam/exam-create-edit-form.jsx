@@ -283,9 +283,8 @@ export function ExamCreateEditForm({
       await mutate(assessmentExamsKey(assessmentId), undefined, { revalidate: false });
       await mutate(ALL_ASSESSMENTS_KEY, undefined, { revalidate: false });
       if (isEdit) {
-        await mutate(`${endpoints.exam.details}/${currentExam.id}`, undefined, {
-          revalidate: false,
-        });
+        // Rechargé sans être vidé : l'écran d'édition encore affiché montrerait « Épreuve introuvable »
+        await mutate(`${endpoints.exam.details}/${currentExam.id}`);
       }
 
       router.push(redirectPath || paths.dashboard.exam.list);

@@ -269,13 +269,16 @@ export function InvoiceManagementActions({ invoice, onUpdated, sx }) {
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                 {payment.status === 'PENDING' && (
                   <>
-                    <Button
-                      size="small"
-                      color="success"
-                      onClick={() => setConfirm({ kind: 'complete', payment })}
-                    >
-                      {t('action_complete')}
-                    </Button>
+                    {/* Facture annulée : le paiement ne peut plus être confirmé, seulement clos */}
+                    {invoice.status !== 'CANCELLED' && (
+                      <Button
+                        size="small"
+                        color="success"
+                        onClick={() => setConfirm({ kind: 'complete', payment })}
+                      >
+                        {t('action_complete')}
+                      </Button>
+                    )}
                     <Button
                       size="small"
                       color="error"

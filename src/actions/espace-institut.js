@@ -11,6 +11,10 @@ const swrOptions = {
   revalidateOnReconnect: false,
 };
 
+// Listes : rechargées à chaque affichage. Une liste non affichée n'est pas rafraîchie par `mutate(clé)`,
+// elle garderait donc les anciennes valeurs après une création ou une modification sur un autre écran.
+const listSwrOptions = { ...swrOptions, revalidateIfStale: true };
+
 // ----------------------------------------------------------------------
 
 export function useGetInstituteFiche(id) {
@@ -85,7 +89,7 @@ export function useGetInstituteMembres(id) {
 export function useGetInstituteSessions(id) {
   const url = id ? endpoints.institute.sessions(id) : '';
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, listSwrOptions);
 
   const sessions = extractMembers(data);
 
@@ -164,7 +168,7 @@ export function useGetInstituteEnrollments(id) {
   // Endpoint dédié : la liste des sessions n'embarque plus les inscrits (seulement leur nombre)
   const url = id ? endpoints.enrollment.instituteEnrollments(id) : '';
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetcher, listSwrOptions);
 
   const memoizedValue = useMemo(() => {
     const enrollments = extractMembers(data);

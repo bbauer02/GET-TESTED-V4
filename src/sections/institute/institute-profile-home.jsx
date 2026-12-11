@@ -24,6 +24,7 @@ import TableContainer from '@mui/material/TableContainer';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { fDate } from 'src/utils/format-time';
+import { formatShareCapital } from 'src/utils/share-capital';
 
 import axiosInstance, { endpoints } from 'src/lib/axios';
 
@@ -161,7 +162,7 @@ export function InstituteProfileHome({ institute, memberships, sessions, sx, ...
             <Iconify width={24} icon="solar:buildings-bold" />
             <span>
               {institute.legalForm}
-              {institute.shareCapital && ` — Capital : ${institute.shareCapital}`}
+              {institute.shareCapital && ` — Capital : ${formatShareCapital(institute.shareCapital)}`}
             </span>
           </Box>
         )}

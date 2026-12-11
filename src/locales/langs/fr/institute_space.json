@@ -92,7 +92,7 @@
   "tab_questions": "Banque de questions",
   "parent_assessment": "Test parent",
   "inherited_levels": "Niveaux hérités de « {{label}} »",
-  "own_levels": "Niveaux propres",
+  "own_levels": "Niveaux proposés",
   "skills_count": "Compétences ({{count}})",
   "cancel": "Annuler",
   "add_skill": "Ajouter une compétence",

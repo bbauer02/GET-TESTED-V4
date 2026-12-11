@@ -15,6 +15,7 @@ import Typography from '@mui/material/Typography';
 
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
+import { formatShareCapital } from 'src/utils/share-capital';
 
 import { useTranslate } from 'src/locales';
 
@@ -113,7 +114,7 @@ export function InvoiceDetails({ invoice }) {
       {party?.legalForm && (
         <>
           {party.legalForm}
-          {party.shareCapital && ` au capital de ${party.shareCapital} €`}
+          {party.shareCapital && ` au capital de ${formatShareCapital(party.shareCapital)}`}
           {party.rcsCity && ` — RCS ${party.rcsCity}`}
         </>
       )}

@@ -11,6 +11,10 @@ const swrOptions = {
   revalidateOnReconnect: false,
 };
 
+// Listes : rechargées à chaque affichage. Une liste non affichée n'est pas rafraîchie par `mutate(clé)`,
+// elle garderait donc les anciennes valeurs après une création ou une modification sur un autre écran.
+const listSwrOptions = { ...swrOptions, revalidateIfStale: true };
+
 // Taille de page maximale autorisée par l'API (pagination_maximum_items_per_page)
 const PAGE_SIZE = 100;
 
@@ -41,7 +45,7 @@ export async function fetchAllMembers(url) {
 export function useGetSkills() {
   const url = endpoints.skill.list;
 
-  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetchAllMembers, swrOptions);
+  const { data, isLoading, error, isValidating, mutate } = useSWR(url, fetchAllMembers, listSwrOptions);
 
   const memoizedValue = useMemo(() => {
     const skills = data || [];
@@ -64,7 +68,7 @@ export function useGetSkills() {
 export function useGetAssessmentSkills(assessmentId) {
   const url = assessmentId ? `/api/assessments/${assessmentId}/skills` : null;
 
-  const { data, isLoading, error } = useSWR(url, fetchAllMembers, swrOptions);
+  const { data, isLoading, error } = useSWR(url, fetchAllMembers, listSwrOptions);
 
   return useMemo(
     () => ({
@@ -80,7 +84,7 @@ export function useGetAssessmentSkills(assessmentId) {
 export function useGetExamSkills(examId) {
   const url = examId ? `/api/exams/${examId}/skills` : null;
 
-  const { data, isLoading, error } = useSWR(url, fetchAllMembers, swrOptions);
+  const { data, isLoading, error } = useSWR(url, fetchAllMembers, listSwrOptions);
 
   return useMemo(
     () => ({

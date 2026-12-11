@@ -18,6 +18,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
+import { formatShareCapital } from 'src/utils/share-capital';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -154,7 +155,7 @@ function InvoicePdfDocument({ invoice }) {
       {party?.legalForm && (
         <Text style={[styles.text2]}>
           {party.legalForm}
-          {party.shareCapital ? ` au capital de ${party.shareCapital} €` : ''}
+          {party.shareCapital ? ` au capital de ${formatShareCapital(party.shareCapital)}` : ''}
           {party.rcsCity ? ` — RCS ${party.rcsCity}` : ''}
         </Text>
       )}

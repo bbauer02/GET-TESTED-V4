@@ -92,7 +92,7 @@
   "tab_questions": "Question bank",
   "parent_assessment": "Parent test",
   "inherited_levels": "Levels inherited from « {{label}} »",
-  "own_levels": "Own levels",
+  "own_levels": "Offered levels",
   "skills_count": "Skills ({{count}})",
   "cancel": "Cancel",
   "add_skill": "Add a skill",

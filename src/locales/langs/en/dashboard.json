@@ -22,6 +22,8 @@
   "status": "Status",
   "number": "No.",
   "type": "Type",
+  "invoice_type_ENROLLMENT": "Enrollment",
+  "invoice_type_PLATFORM_COMMISSION": "Commission",
   "amount": "Amount",
   "total_enrollments": "Total enrollments",
   "upcoming": "Upcoming",

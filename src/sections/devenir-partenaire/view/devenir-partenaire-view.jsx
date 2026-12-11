@@ -89,6 +89,8 @@ export function DevenirPartenaireView() {
 
   // Compte créé lors d'une tentative précédente (création de l'institut échouée) : ne pas le recréer
   const accountCreated = useRef(false);
+  // Email du compte créé mais pas encore connecté
+  const registeredEmail = useRef(null);
 
   const [activeStep, setActiveStep] = useState(0);
   const currentStep = isAuth ? 1 : activeStep;
@@ -167,6 +169,13 @@ export function DevenirPartenaireView() {
   };
 
   const createAccount = async (data) => {
+    // Compte déjà créé lors d'un essai précédent (connexion en échec) : ne pas le recréer
+    if (registeredEmail.current === data.email) {
+      await signInWithPassword({ email: data.email, password: data.password });
+      accountCreated.current = true;
+      return;
+    }
+
     try {
       await axios.post(
         endpoints.auth.signUp,
@@ -180,6 +189,7 @@ export function DevenirPartenaireView() {
         // Erreurs de validation (ex. email déjà utilisé) affichées sur les champs : pas de log console
         { expectedStatuses: [422] }
       );
+      registeredEmail.current = data.email;
     } catch (error) {
       const violations = error?.violations || [];
       const accountViolations = violations.filter((v) => ACCOUNT_FIELDS.includes(v.propertyPath));

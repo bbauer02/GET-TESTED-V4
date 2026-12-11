@@ -43,7 +43,8 @@ import { useAuthContext } from 'src/auth/hooks';
 
 // ----------------------------------------------------------------------
 
-const OPEN_SESSIONS = { status: 'OPEN' };
+// Tous statuts (réservé à l'admin plateforme) : sans ce paramètre l'API ne renvoie que les sessions ouvertes
+const ALL_SESSIONS = { scope: 'platform' };
 const ENROLLMENT_INVOICES = { businessType: 'ENROLLMENT', invoiceType: 'INVOICE' };
 
 export function AdminDashboardView() {
@@ -57,8 +58,8 @@ export function AdminDashboardView() {
   const { items: recentSessions, loading: sessionsLoading } = usePaginatedCollection(endpoints.session.list, {
     rowsPerPage: 5,
     orderBy: 'start',
-    order: 'asc',
-    filters: OPEN_SESSIONS,
+    order: 'desc',
+    filters: ALL_SESSIONS,
   });
   const { items: recentInvoices, loading: invoicesLoading } = usePaginatedCollection(endpoints.invoice.list, {
     rowsPerPage: 5,
@@ -274,7 +275,7 @@ export function AdminDashboardView() {
                     </TableCell>
                     <TableCell>
                       <Typography variant="caption" noWrap>
-                        {invoice.type || '—'}
+                        {invoice.businessType ? t(`invoice_type_${invoice.businessType}`) : '—'}
                       </Typography>
                     </TableCell>
                     <TableCell>

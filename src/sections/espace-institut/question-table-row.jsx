@@ -13,6 +13,8 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { CustomPopover } from 'src/components/custom-popover';
 
+import { getQuestionTypeLabel } from './utils/question-type';
+
 // ----------------------------------------------------------------------
 
 const TYPE_COLORS = {
@@ -21,14 +23,6 @@ const TYPE_COLORS = {
   highlight: 'warning',
   ordering: 'secondary',
   matching: 'success',
-};
-
-const TYPE_LABELS = {
-  mcq: 'QCM',
-  fill_blank: 'Texte à trous',
-  highlight: 'Surlignage',
-  ordering: 'Ordonnancement',
-  matching: 'Appariement',
 };
 
 const STATUS_COLORS = {
@@ -81,7 +75,7 @@ export function QuestionTableRow({
 
         <TableCell>
           <Label variant="soft" color={TYPE_COLORS[type] || 'default'}>
-            {TYPE_LABELS[type] || type}
+            {getQuestionTypeLabel(question)}
           </Label>
         </TableCell>
 
